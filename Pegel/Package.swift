@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Pegel",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS("14.4")],
     targets: [
         .executableTarget(name: "Pegel", path: "Sources/Pegel")
     ]

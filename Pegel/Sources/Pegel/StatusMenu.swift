@@ -1,0 +1,297 @@
+import AppKit
+import Combine
+
+/// Matches the insets of native menu items in a menu without a state column.
+private enum MenuMetrics {
+    static let leadingInset: CGFloat = 14.5
+    static let trailingInset: CGFloat = 14
+    static let width: CGFloat = 300
+}
+
+private final class DeviceChoice: NSObject {
+    let device: AudioDeviceInfo
+    let input: Bool
+    init(_ device: AudioDeviceInfo, input: Bool) {
+        self.device = device
+        self.input = input
+    }
+}
+
+/// The status item and its menu. A plain NSMenu, so the system draws the surface, the
+/// selection, the section headers and the separators.
+@MainActor
+final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let model = AudioModel()
+    private let menu = NSMenu()
+    private var statusItem: NSStatusItem!
+    private var observation: AnyCancellable?
+    private var signature = ""
+    private var previewSeconds: Double?
+
+    private lazy var volumeView = VolumeItemView(
+        onVolume: { [weak self] in self?.model.setVolume($0) },
+        onMute: { [weak self] in self?.model.toggleMute() })
+    private lazy var volumeItem: NSMenuItem = {
+        let item = NSMenuItem()
+        item.view = volumeView
+        return item
+    }()
+    private lazy var loginView = SwitchItemView(title: L("Bei Anmeldung starten", "Launch at Login")) { [weak self] isOn in
+        self?.model.setLaunchAtLogin(isOn)
+    }
+    private lazy var loginItem: NSMenuItem = {
+        let item = NSMenuItem()
+        item.view = loginView
+        return item
+    }()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        menu.delegate = self
+        menu.minimumWidth = MenuMetrics.width
+        // Selection is shown by the filled badge, so titles start at the edge.
+        menu.showsStateColumn = false
+        statusItem.menu = menu
+        rebuild()
+        updateLevel()
+        observation = model.objectWillChange.sink { [weak self] in
+            // The values change after this fires; read them on the next pass, also while the menu tracks.
+            RunLoop.main.perform(inModes: [.common]) {
+                MainActor.assumeIsolated { self?.modelChanged() }
+            }
+        }
+        if let index = CommandLine.arguments.firstIndex(of: "--preview") {
+            let seconds = CommandLine.arguments.dropFirst(index + 1).first.flatMap(Double.init) ?? 3
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.runPreview(seconds: seconds) }
+        }
+    }
+
+    // MARK: Menu
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        model.refresh()
+        rebuild()
+        updateLevel()
+    }
+
+    private func modelChanged() {
+        updateLevel()
+        if currentSignature() != signature { rebuild() }
+    }
+
+    private func currentSignature() -> String {
+        let devices = (model.outputs + model.inputs)
+            .map { "\($0.uid)|\($0.name)|\($0.sampleRate)|\($0.hasOwnVolume)|\($0.hasOutput)|\($0.hasInput)" }
+        return (devices + [model.activeOutputUID ?? "-", model.activeInputUID ?? "-",
+                           "\(model.proxyInstalled)", "\(model.launchAtLogin)"]).joined(separator: "\n")
+    }
+
+    private func rebuild() {
+        signature = currentSignature()
+        menu.removeAllItems()
+
+        menu.addItem(.sectionHeader(title: L("Lautstärke", "Volume")))
+        menu.addItem(volumeItem)
+
+        menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title: L("Ausgabe", "Output")))
+        for device in model.outputs {
+            menu.addItem(deviceItem(device, input: false))
+        }
+
+        menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title: L("Eingabe", "Input")))
+        for device in model.inputs {
+            menu.addItem(deviceItem(device, input: true))
+        }
+
+        menu.addItem(.separator())
+        let settings = NSMenuItem(title: L("Ton-Einstellungen …", "Sound Settings…"),
+                                  action: #selector(openSoundSettings), keyEquivalent: "")
+        settings.target = self
+        menu.addItem(settings)
+        loginView.isOn = model.launchAtLogin
+        menu.addItem(loginItem)
+
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: L("Pegel beenden", "Quit Pegel"),
+                                action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+    }
+
+    private func deviceItem(_ device: AudioDeviceInfo, input: Bool) -> NSMenuItem {
+        let style = DeviceStyle(device, input: input)
+        let selected = device.uid == (input ? model.activeInputUID : model.activeOutputUID)
+        let item = NSMenuItem(title: style.title, action: #selector(selectDevice(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = DeviceChoice(device, input: input)
+        item.image = DeviceBadge.image(symbol: style.symbol, selected: selected)
+        // No state: the system would bring back the checkmark column and indent every title.
+        if selected { item.setAccessibilityValue(L("ausgewählt", "selected")) }
+
+        var subtitle = style.subtitle
+        if !input, !device.hasOwnVolume {
+            let note = model.proxyInstalled ? L("über Proxy", "via proxy") : L("ohne Lautstärkeregelung", "no volume control")
+            subtitle = subtitle.isEmpty ? note : "\(subtitle) · \(note)"
+            item.toolTip = model.proxyInstalled
+                ? L("Dieses Gerät hat keine eigene Lautstärke. Der Ton läuft über das Proxy Audio Device.",
+                    "This device has no volume of its own. Audio is routed through the Proxy Audio Device.")
+                : nil
+        }
+        item.subtitle = subtitle
+        return item
+    }
+
+    private func updateLevel() {
+        volumeView.update(volume: model.volume, muted: model.muted, available: model.volumeAvailable)
+        let image = NSImage(systemSymbolName: model.menuBarSymbol, accessibilityDescription: L("Lautstärke", "Volume"))
+        image?.isTemplate = true
+        statusItem.button?.image = image
+    }
+
+    // MARK: Actions
+
+    @objc private func selectDevice(_ sender: NSMenuItem) {
+        guard let choice = sender.representedObject as? DeviceChoice else { return }
+        if choice.input { model.selectInput(choice.device) } else { model.selectOutput(choice.device) }
+    }
+
+    @objc private func openSoundSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    // MARK: Preview
+
+    /// Opens the menu for a few seconds and prints where it is on screen (top-left origin),
+    /// so a screenshot of just that area can be taken. Then quits.
+    private func runPreview(seconds: Double) {
+        if let frame = statusItem.button?.window?.frame, let primary = NSScreen.screens.first {
+            let x = Int(frame.minX) - 40
+            let y = Int(primary.frame.height - frame.maxY)
+            print("PREVIEW_REGION \(x),\(y),\(Int(MenuMetrics.width) + 120),640")
+            fflush(stdout)
+        }
+        let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.menu.cancelTracking()
+                NSApp.terminate(nil)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        statusItem.button?.performClick(nil)
+    }
+}
+
+// MARK: - Views inside menu items
+
+/// Mute button, native slider and the level in percent.
+final class VolumeItemView: NSView {
+    private let slider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
+    private let muteButton = NSButton()
+    private let percent = NSTextField(labelWithString: "")
+    private let onVolume: (Float) -> Void
+    private let onMute: () -> Void
+
+    init(onVolume: @escaping (Float) -> Void, onMute: @escaping () -> Void) {
+        self.onVolume = onVolume
+        self.onMute = onMute
+        super.init(frame: NSRect(x: 0, y: 0, width: MenuMetrics.width, height: 30))
+        autoresizingMask = [.width]
+
+        muteButton.isBordered = false
+        muteButton.imagePosition = .imageOnly
+        muteButton.contentTintColor = .labelColor
+        muteButton.target = self
+        muteButton.action = #selector(mutePressed)
+
+        slider.isContinuous = true
+        slider.target = self
+        slider.action = #selector(sliderMoved)
+        slider.setAccessibilityLabel(L("Lautstärke", "Volume"))
+
+        percent.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        percent.textColor = .secondaryLabelColor
+        percent.alignment = .right
+
+        for view in [muteButton, slider, percent] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            muteButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: MenuMetrics.leadingInset),
+            muteButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            muteButton.widthAnchor.constraint(equalToConstant: 22),
+            muteButton.heightAnchor.constraint(equalToConstant: 22),
+            slider.leadingAnchor.constraint(equalTo: muteButton.trailingAnchor, constant: 6),
+            slider.centerYAnchor.constraint(equalTo: centerYAnchor),
+            percent.leadingAnchor.constraint(equalTo: slider.trailingAnchor, constant: 8),
+            percent.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -MenuMetrics.trailingInset),
+            percent.centerYAnchor.constraint(equalTo: centerYAnchor),
+            percent.widthAnchor.constraint(equalToConstant: 38),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func update(volume: Float, muted: Bool, available: Bool) {
+        slider.isEnabled = available
+        muteButton.isEnabled = available
+        slider.floatValue = muted ? 0 : volume
+        percent.stringValue = available ? "\(Int((volume * 100).rounded())) %" : "–"
+        let symbol: String
+        if muted || volume <= 0.001 { symbol = "speaker.slash.fill" }
+        else if volume < 0.34 { symbol = "speaker.wave.1.fill" }
+        else if volume < 0.67 { symbol = "speaker.wave.2.fill" }
+        else { symbol = "speaker.wave.3.fill" }
+        muteButton.image = NSImage(systemSymbolName: symbol,
+                                   accessibilityDescription: muted ? L("Ton einschalten", "Unmute") : L("Stummschalten", "Mute"))
+        muteButton.toolTip = muted ? L("Ton einschalten", "Unmute") : L("Stummschalten", "Mute")
+    }
+
+    @objc private func sliderMoved() { onVolume(slider.floatValue) }
+    @objc private func mutePressed() { onMute() }
+}
+
+/// A line of text with a native switch at the trailing edge. The menu stays open when it is used.
+final class SwitchItemView: NSView {
+    private let toggle = NSSwitch()
+    private let onChange: (Bool) -> Void
+
+    var isOn: Bool {
+        get { toggle.state == .on }
+        set { toggle.state = newValue ? .on : .off }
+    }
+
+    init(title: String, onChange: @escaping (Bool) -> Void) {
+        self.onChange = onChange
+        super.init(frame: NSRect(x: 0, y: 0, width: MenuMetrics.width, height: 26))
+        autoresizingMask = [.width]
+
+        let label = NSTextField(labelWithString: title)
+        label.font = .menuFont(ofSize: 0)
+        label.textColor = .labelColor
+        toggle.controlSize = .mini
+        toggle.target = self
+        toggle.action = #selector(toggled)
+        toggle.setAccessibilityLabel(title)
+
+        for view in [label, toggle] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: MenuMetrics.leadingInset + 1.5),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            toggle.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -MenuMetrics.trailingInset),
+            toggle.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: toggle.leadingAnchor, constant: -8),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    @objc private func toggled() { onChange(isOn) }
+}

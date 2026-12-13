@@ -1,3 +1,4 @@
+import Combine
 import CoreAudio
 import Foundation
 import ServiceManagement
@@ -28,6 +29,8 @@ final class AudioModel: ObservableObject {
     private let savedVolumesKey = "volumeByTargetUID"
     /// Level used the first time a device without own volume is routed through the proxy.
     private let firstUseVolume: Float = 0.2
+    /// While true, observed levels are not stored: the driver may be showing its start-up value.
+    private var holdRemembering = true
 
     init() {
         for selector in [kAudioHardwarePropertyDevices,
@@ -37,8 +40,30 @@ final class AudioModel: ObservableObject {
                 Task { @MainActor in self?.refresh() }
             })
         }
+        systemListeners.append(AudioSystem.listen(AudioSystem.system, AudioSystem.address(kAudioHardwarePropertyServiceRestarted)) { [weak self] in
+            Task { @MainActor in self?.audioServiceRestarted() }
+        })
         refresh()
-        restoreProxyVolumeAfterRestart()
+        restoreProxyVolume()
+        holdRemembering = false
+    }
+
+    /// The audio service restarted: object IDs and listeners are gone, and the driver starts at full level.
+    private func audioServiceRestarted() {
+        holdRemembering = true
+        controlDevice = AudioSystem.unknown
+        levelListeners = []
+        // The driver connects to its target about a second after loading.
+        for delay in [0.3, 1.5, 3.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.refresh()
+                    self.restoreProxyVolume()
+                    if delay == 3.0 { self.holdRemembering = false }
+                }
+            }
+        }
     }
 
     var menuBarSymbol: String {
@@ -47,20 +72,6 @@ final class AudioModel: ObservableObject {
         if volume < 0.34 { return "speaker.wave.1.fill" }
         if volume < 0.67 { return "speaker.wave.2.fill" }
         return "speaker.wave.3.fill"
-    }
-
-    var statusText: String {
-        var parts: [String] = []
-        if sampleRate > 0 {
-            let khz = sampleRate / 1000
-            parts.append(khz == khz.rounded() ? "\(Int(khz)) kHz" : String(format: "%.1f kHz", khz))
-        }
-        if viaProxy {
-            parts.append("Proxy")
-        } else if activeOutputUID != nil {
-            parts.append(L("direkt", "direct"))
-        }
-        return parts.joined(separator: " · ")
     }
 
     // MARK: State
@@ -165,17 +176,19 @@ final class AudioModel: ObservableObject {
     }
 
     private func rememberProxyVolume() {
-        guard viaProxy, volumeAvailable, let uid = activeOutputUID else { return }
+        guard !holdRemembering, viaProxy, volumeAvailable, let uid = activeOutputUID else { return }
         var saved = savedVolumes
         guard saved[uid] != volume else { return }
         saved[uid] = volume
         savedVolumes = saved
     }
 
-    /// After the audio service restarts the driver comes up at zero. Restore the last known level.
-    private func restoreProxyVolumeAfterRestart() {
-        guard viaProxy, volumeAvailable, volume <= 0.001,
-              let uid = activeOutputUID, let saved = savedVolumes[uid], saved > 0.001 else { return }
+    /// The driver does not persist its volume. After the audio service restarts it reports full level
+    /// (or zero), so put back the last level this app saw for the current target.
+    private func restoreProxyVolume() {
+        guard viaProxy, volumeAvailable, let uid = activeOutputUID, let saved = savedVolumes[uid] else { return }
+        let atStartupValue = volume >= 0.99 || volume <= 0.001
+        guard atStartupValue, abs(volume - saved) > 0.01 else { return }
         AudioSystem.setVolume(controlDevice, saved)
         refreshLevel()
     }

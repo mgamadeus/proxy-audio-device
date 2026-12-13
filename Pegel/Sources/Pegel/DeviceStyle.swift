@@ -1,5 +1,5 @@
+import AppKit
 import CoreAudio
-import SwiftUI
 
 /// Display name, subtitle and symbol for a device row.
 struct DeviceStyle {
@@ -71,11 +71,32 @@ struct DeviceStyle {
     }
 }
 
-extension Color {
+extension NSColor {
     /// The app's own green, tuned separately for light and dark appearance.
-    static let pegel = Color(nsColor: NSColor(name: nil) { appearance in
+    static let pegel = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(srgbRed: 0.25, green: 0.75, blue: 0.55, alpha: 1)
             : NSColor(srgbRed: 0.08, green: 0.50, blue: 0.35, alpha: 1)
-    })
+    }
+}
+
+/// Round symbol badge shown in front of a device, filled when the device is in use.
+enum DeviceBadge {
+    static func image(symbol: String, selected: Bool) -> NSImage {
+        let image = NSImage(size: NSSize(width: 26, height: 26), flipped: false) { rect in
+            (selected ? NSColor.pegel : NSColor.labelColor.withAlphaComponent(0.1)).setFill()
+            NSBezierPath(ovalIn: rect).fill()
+            let configuration = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+                .applying(.init(paletteColors: [selected ? .white : .labelColor]))
+            if let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(configuration) {
+                let size = glyph.size
+                glyph.draw(in: NSRect(x: (rect.width - size.width) / 2, y: (rect.height - size.height) / 2,
+                                      width: size.width, height: size.height))
+            }
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
 }
