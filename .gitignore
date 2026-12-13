@@ -69,3 +69,6 @@ DerivedData/
 # End of https://www.gitignore.io/api/xcode,macos
 # local Debug driver builds
 build-debug/
+
+# SwiftPM
+.build/
