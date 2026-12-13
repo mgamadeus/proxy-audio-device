@@ -97,6 +97,7 @@ Checked on 2026-12-13 (macOS 27.2.1), by what the protocol shows, not by ear:
 | Both speakers, each sender process halted once for about a second | one shift reported per halt (1.12 s, 0.72 s), corrected, no further shift |
 | Pairing against a stand-in | wrong code, giving up, right code, sending with the stored keys, forgetting them |
 | Capture inside the app with a stand-in sender | tone arrives unbroken at its original level, pauses are filled |
+| Output device changed while sending (to the MacBook's speakers and back, stand-in sender) | the capture resumes within about a second each time; the tone after the second change arrives complete |
 | Volume keys | Mac 25 → 38 % moves a speaker from 20 to 30 %, mute sets 0, the Mac is back at 25 % afterwards |
 | A Mac as receiver | refuses: 403 on transient pairing and on pairing with a code |
 

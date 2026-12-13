@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 
 // Checks of the system Sound menu access from the command line:
 //   Pegel --system-sound list
@@ -128,6 +129,12 @@ if let index = CommandLine.arguments.firstIndex(of: "--airplay-test") {
     }
     chosen += manuals
     guard !chosen.isEmpty else { print("no receiver given"); exit(1) }
+    // As in the app: the capture hangs on the output device it was started with.
+    let outputListener = AudioSystem.listen(AudioSystem.system, AudioSystem.address(kAudioHardwarePropertyDefaultOutputDevice)) {
+        print("default output changed")
+        engine.restartSource()
+    }
+    defer { AudioSystem.remove(outputListener) }
     // --stagger <seconds>: add the receivers one after the other.
     let stagger = Double(values("--stagger").first ?? "") ?? 0
     for (position, receiver) in chosen.enumerated() {
