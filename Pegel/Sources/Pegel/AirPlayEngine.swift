@@ -96,6 +96,7 @@ final class AirPlayEngine {
         var hasPlayed = false
         /// Frames this receiver still has to leave out to be back on the common timeline.
         var skipFrames: Int64 = 0
+        var reanchors: [Date] = []
         let credentials: String?
         init(receiver: AirPlayReceiver, volume: Int, credentials: String?) {
             self.receiver = receiver
@@ -314,8 +315,17 @@ final class AirPlayEngine {
             // The sender could not keep the plan (a start acknowledged too late, a stall on the
             // network) and moved its own timeline back by `shifted` frames. Leaving out as much
             // audio for this receiver puts it back in step with the others.
-            entry.skipFrames += Int64(shifted)
-            log("\(entry.receiver.name): timeline moved by \(shifted) frames, skipping as much")
+            let now = Date()
+            entry.reanchors = entry.reanchors.filter { now.timeIntervalSince($0) < 10 } + [now]
+            if entry.reanchors.count > 2 {
+                // It does not settle: start this sender afresh on the common timeline.
+                log("\(entry.receiver.name): timeline moved \(entry.reanchors.count) times in 10 s, restarting the sender")
+                entry.reanchors = []
+                relaunch(entry)
+            } else {
+                entry.skipFrames += Int64(shifted)
+                log("\(entry.receiver.name): timeline moved by \(shifted) frames, skipping as much")
+            }
         case .ended(let code, let detail):
             entry.sender = nil
             log("\(entry.receiver.name): sender ended, code \(code ?? "-") \(detail ?? "")")
@@ -518,7 +528,8 @@ final class AirPlayEngine {
             } else if entry.skipFrames > 0 {
                 let skip = min(entry.skipFrames, count)
                 entry.skipFrames -= skip
-                if skip < count { sender.write(data.suffix(from: data.startIndex + Int(skip) * 4)) }
+                // Also with nothing new: what is still queued for the sender has to go out.
+                sender.write(skip < count ? data.suffix(from: data.startIndex + Int(skip) * 4) : Data())
             } else {
                 sender.write(data)
             }

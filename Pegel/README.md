@@ -94,6 +94,7 @@ Checked on 2026-12-13 (macOS 27.2.1), by what the protocol shows, not by ear:
 | Three stand-in senders joining at different times | audio and start times match to the sample |
 | Two stand-in senders, one handling its start 0.7 s late | the late one reports its shift, afterwards all 320,519 overlapping samples are identical |
 | Both speakers for seven minutes (silence) | no disconnect; the HomePod started 0.77 s late once (before the correction above existed) |
+| Both speakers, each sender process halted once for about a second | one shift reported per halt (1.12 s, 0.72 s), corrected, no further shift |
 | Pairing against a stand-in | wrong code, giving up, right code, sending with the stored keys, forgetting them |
 | Capture inside the app with a stand-in sender | tone arrives unbroken at its original level, pauses are filled |
 | Volume keys | Mac 25 → 38 % moves a speaker from 20 to 30 %, mute sets 0, the Mac is back at 25 % afterwards |
