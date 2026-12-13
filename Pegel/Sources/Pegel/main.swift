@@ -2,6 +2,24 @@ import AppKit
 import CoreAudio
 import ServiceManagement
 
+// The menu bar mark as a picture, to look at it without the menu bar (black on white, 12 times its size):
+//   Pegel --menu-icon <level 0-100 | none> <muted 0|1> <file.png>
+if let index = CommandLine.arguments.firstIndex(of: "--menu-icon"), CommandLine.arguments.count > index + 3 {
+    let level = Float(CommandLine.arguments[index + 1]).map { $0 / 100 }
+    let icon = MenuBarIcon.knob(level: level, muted: CommandLine.arguments[index + 2] == "1")
+    let side = 18 * 12
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8,
+                               samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                               bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    NSColor.white.setFill()
+    NSRect(x: 0, y: 0, width: side, height: side).fill()
+    icon.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
+    NSGraphicsContext.current = nil
+    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: CommandLine.arguments[index + 3]))
+    exit(0)
+}
+
 // Start at login, from the command line (run the binary inside the installed bundle):
 //   Pegel --login-item on | off | status
 if let index = CommandLine.arguments.firstIndex(of: "--login-item") {

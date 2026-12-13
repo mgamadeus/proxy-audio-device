@@ -284,8 +284,16 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
         for (id, view) in receiverVolumeViews {
             if let state = model.receiverStates[id] { view.update(percent: state.volume) }
         }
-        let image = NSImage(systemSymbolName: model.menuBarSymbol, accessibilityDescription: L("Lautstärke", "Volume"))
-        image?.isTemplate = true
+        // The knob of the app icon, showing level and mute; while sending to AirPlay speakers the system's
+        // AirPlay symbol, so that it shows where the sound goes.
+        let image: NSImage?
+        if model.sendingAirPlay {
+            image = NSImage(systemSymbolName: "airplayaudio", accessibilityDescription: "AirPlay")
+            image?.isTemplate = true
+        } else {
+            image = MenuBarIcon.knob(level: model.volumeAvailable ? model.volume : nil, muted: model.muted)
+            image?.accessibilityDescription = L("Lautstärke", "Volume")
+        }
         statusItem.button?.image = image
     }
 

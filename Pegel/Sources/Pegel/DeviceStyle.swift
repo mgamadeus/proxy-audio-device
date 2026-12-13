@@ -100,3 +100,54 @@ enum DeviceBadge {
         return image
     }
 }
+
+/// The menu bar mark: the knob of the app icon, drawn for 18×18 pt as a template image. The arc is filled
+/// up to the level and the pointer turns with it; muted (or at zero) the knob is dimmed and struck through.
+enum MenuBarIcon {
+    /// `level` 0…1, or nil when the output has no level control (then the arc is drawn full).
+    static func knob(level: Float?, muted: Bool) -> NSImage {
+        let silent = muted || (level ?? 1) <= 0.001
+        let fraction = CGFloat(max(0, min(1, level ?? 1)))
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            let center = NSPoint(x: 9, y: 8.5)
+            let radius: CGFloat = 6.6
+            let start: CGFloat = 225                       // lower left; the arc runs clockwise over the top
+            let sweep: CGFloat = 270
+            let end = start - sweep * fraction
+
+            func arc(to angle: CGFloat, alpha: CGFloat) {
+                let path = NSBezierPath()
+                path.appendArc(withCenter: center, radius: radius, startAngle: start, endAngle: angle, clockwise: true)
+                path.lineWidth = 1.7
+                path.lineCapStyle = .round
+                NSColor.black.withAlphaComponent(alpha).setStroke()
+                path.stroke()
+            }
+            arc(to: start - sweep, alpha: 0.35)
+            if !silent, fraction > 0.01 { arc(to: end, alpha: 1) }
+
+            let radians = (silent ? start : end) * .pi / 180
+            let direction = NSPoint(x: cos(radians), y: sin(radians))
+            let pointer = NSBezierPath()
+            pointer.move(to: NSPoint(x: center.x + direction.x * 0.5, y: center.y + direction.y * 0.5))
+            pointer.line(to: NSPoint(x: center.x + direction.x * 3.5, y: center.y + direction.y * 3.5))
+            pointer.lineWidth = 1.9
+            pointer.lineCapStyle = .round
+            NSColor.black.withAlphaComponent(silent ? 0.35 : 1).setStroke()
+            pointer.stroke()
+
+            if silent {
+                let slash = NSBezierPath()
+                slash.move(to: NSPoint(x: 3.2, y: 15.2))
+                slash.line(to: NSPoint(x: 14.8, y: 2.2))
+                slash.lineWidth = 1.7
+                slash.lineCapStyle = .round
+                NSColor.black.setStroke()
+                slash.stroke()
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}

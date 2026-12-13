@@ -21,8 +21,13 @@ cp "$binary" "$app/Contents/MacOS/Pegel"
 cp vendor/cliairplay "$app/Contents/MacOS/cliairplay"
 cp vendor/cliairplay-LICENSE "$app/Contents/Resources/cliairplay-LICENSE"
 cp vendor/cliairplay-THIRD_PARTY_NOTICES.md "$app/Contents/Resources/cliairplay-THIRD_PARTY_NOTICES.md"
-# The app icon (design/logo: the drawings, the iconset and the .icns built from it).
-cp design/logo/Pegel.icns "$app/Contents/Resources/Pegel.icns"
+# The app icon: design/logo/Pegel.icon (Icon Composer format: layers without a plate; the system draws the
+# shape, glass and shadow). actool makes Assets.car from it, and Pegel.icns for systems before macOS 26.
+icon_out="build/icon"
+rm -rf "$icon_out"; mkdir -p "$icon_out"
+xcrun actool design/logo/Pegel.icon --compile "$icon_out" --app-icon Pegel --platform macosx \
+    --minimum-deployment-target 14.4 --output-partial-info-plist "$icon_out/partial.plist" >/dev/null
+cp "$icon_out/Assets.car" "$icon_out/Pegel.icns" "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -30,6 +35,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <dict>
     <key>CFBundleExecutable</key><string>Pegel</string>
     <key>CFBundleIconFile</key><string>Pegel</string>
+    <key>CFBundleIconName</key><string>Pegel</string>
     <key>CFBundleIdentifier</key><string>net.gerdan.Pegel</string>
     <key>CFBundleName</key><string>Pegel</string>
     <key>CFBundleDisplayName</key><string>Pegel</string>

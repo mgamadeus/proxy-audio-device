@@ -33,14 +33,14 @@ that part is in [airplay.md](airplay.md).
         AudioModel.swift       the state the menu shows and every action behind it (@MainActor)
         AudioSystem.swift      thin wrapper around Core Audio: devices, defaults, level, mute, listeners
         ProxyControl.swift     the driver's box protocol (see driver.md)
-        DeviceStyle.swift      title, subtitle and symbol per device; the green; the round badge
+        DeviceStyle.swift      title, subtitle and symbol per device; the green; the round badge; the menu bar mark
         SystemSoundMenu.swift  operates the system's Sound menu through Accessibility (AirPlay, old way)
         SystemAudioTap.swift   captures the system's sound            ┐
         AirPlayReceivers.swift finds receivers (Bonjour)              │
         AirPlaySender.swift    one sender process                     ├ airplay.md
         AirPlayEngine.swift    the common timeline                    │
         AirPlayPairing.swift   pairing with a code, the keychain      ┘
-      design/logo/             the app icon: drawings, iconset, Pegel.icns (README there)
+      design/logo/             the app icon (Pegel.icon, Icon Composer format) and the drawings (README there)
       tests/                   stand-in sender and checks, see testing.md
 
 ## How the parts work together
@@ -81,6 +81,8 @@ A binary started from `.build/` instead of the app bundle uses the domain `Pegel
   timers in the default run loop mode. Anything that must reach the UI while the menu is open goes through
   `onMainRunLoop { … }` (`RunLoop.main.perform(inModes: [.common])` plus `CFRunLoopWakeUp`). Core Audio
   listeners are on their own queue (`AudioSystem.listen`), not on the main queue, for the same reason.
+- **The app icon must be a `.icon` package, not a hand-made `.icns`**: since macOS 26 the system puts an
+  icon that brings its own plate onto a grey plate of its own. See `Pegel/design/logo/README.md`.
 - **No `item.state = .on`.** `menu.showsStateColumn = false` removes the check mark column; setting a state
   on any item brings it back. The active device is shown by the filled green badge, and
   `setAccessibilityValue` carries the state for VoiceOver.
@@ -138,7 +140,8 @@ The bare binary finds the sender as `vendor/cliairplay` in the current directory
 `PEGEL_CLIAIRPLAY`); started from elsewhere the menu says the sender program is missing. Keep logs and
 pictures out of the repository: a picture of the menu shows the names of the devices at home.
 
-**Command line modes:** `--login-item on | off | status`, `--system-sound list | press "<entry>"`,
+**Command line modes:** `--login-item on | off | status`, `--menu-icon <level 0-100 | none> <muted 0|1>
+<file.png>` (the menu bar mark as a picture, enlarged), `--system-sound list | press "<entry>"`,
 `--tap-capture <s> <file> [--mute]`,
 `--airplay-test …` (all in `main.swift`, see [testing.md](testing.md)); `--preview …` (the app itself, in
 `StatusMenu.swift`); without any, the app.

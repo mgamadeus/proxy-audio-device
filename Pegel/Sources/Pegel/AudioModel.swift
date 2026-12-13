@@ -128,15 +128,6 @@ final class AudioModel: ObservableObject {
         }
     }
 
-    var menuBarSymbol: String {
-        if sendingAirPlay { return "airplayaudio" }
-        guard volumeAvailable else { return "speaker.wave.2.fill" }
-        if muted || volume <= 0.001 { return "speaker.slash.fill" }
-        if volume < 0.34 { return "speaker.wave.1.fill" }
-        if volume < 0.67 { return "speaker.wave.2.fill" }
-        return "speaker.wave.3.fill"
-    }
-
     // MARK: State
 
     func refresh() {
