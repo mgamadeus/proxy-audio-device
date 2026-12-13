@@ -74,6 +74,15 @@ does not restart idle devices or connections whose output callbacks are still ru
 
 On macOS with Xcode installed, run `bash tests/run-audio-wake-tests.sh`. The tests use simulated
 callback progress; they do not install the driver or change system audio devices.
+The driver automatically skips stale buffered audio if excess delay above its normal buffering budget
+exceeds 50 ms (or two input buffers, whichever is larger) for at least 250 ms of newly observed input.
+Recovery can cause a brief audible skip, but does not restart the output device or interrupt the
+final buffered audio when playback stops.
+
+### Driver regression tests
+
+On macOS with Xcode installed, run `bash tests/run-audio-latency-tests.sh`. The tests use simulated
+audio callbacks; they do not install the driver or change system audio devices.
 
 
 ### Possible Future Work
