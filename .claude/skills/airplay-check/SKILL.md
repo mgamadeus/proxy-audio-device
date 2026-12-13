@@ -26,8 +26,8 @@ is taken for that time (it wakes, a session shows on it) and keeps that AirPlay 
     python3 Pegel/tests/make_test_audio.py /tmp/pegel-audio
     PEGEL_CLIAIRPLAY=$P/vendor/cliairplay $B --airplay-test 1 --list
     PEGEL_CLIAIRPLAY=$P/vendor/cliairplay $B --airplay-test 40 --receiver "<A>" --receiver "<B>" \
-        --stagger 3 --volume 5 --file /tmp/pegel-audio/silence.s16le.raw > /tmp/pegel-run.log 2>&1
-    grep -vE "playing elapsed|^found|capabilities|clock_ready|mrp path|latency lead|route protocol|^state" /tmp/pegel-run.log
+        --stagger 3 --volume 5 --file /tmp/pegel-audio/silence.s16le.raw > /tmp/pegel-audio/run.log 2>&1
+    grep -vE "playing elapsed|^found|capabilities|clock_ready|mrp path|latency lead|route protocol|^state" /tmp/pegel-audio/run.log
 
 Use the bare binary: it has the terminal's Local Network access. If `--list` finds nothing, the terminal
 lacks that permission (System Settings › Privacy & Security › Local Network): the owner's step.
@@ -35,6 +35,7 @@ lacks that permission (System Settings › Privacy & Security › Local Network)
 | Line | Means |
 |---|---|
 | `started requested_unix_ms=X at_unix_ms=X` | the start was accepted for the planned time |
+| `start moved by N ms` | the start was acknowledged late; that sender is started afresh (up to twice) |
 | `REANCHOR shifted_frames=N` while playing, then "skipping as much" | the sender fell behind by N/44.1 ms and was put back: one gap on that speaker |
 | `REANCHOR` in the last line before `stopped` | from shutting down, harmless |
 | several `REANCHOR` in a row on one speaker | a correction that feeds on itself: a bug, stop and read `distribute` and `fillSilence` |
@@ -57,6 +58,8 @@ Signal only processes of your own run.
 ## 4. The capture, in the signed app
 
 The bundle has the System Audio Recording permission, the bare binary does not. A stand-in takes the audio.
+The bundle is the one the owner's Pegel runs from: to check changed capture code it has to be rebuilt
+(`make-app.sh`), so do this only with code that may go into use (skill `pegel-build-run`).
 
     mkdir -p /tmp/pegel-cap; ip=<an unused address in the Mac's subnet>
     osascript -e 'output volume of (get volume settings)'        # know the level before a tone plays

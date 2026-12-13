@@ -107,13 +107,13 @@ Logs: `logs/loopback-cliairplay-raop.log`, `logs/loopback-cliraop-sender.log`, `
 Run these once Local Network access is allowed. Take the lock first; `scripts/attempt.sh <label> <max-seconds> "<command>"` does lock, timestamps, time limit and log.
 
     # A: cliairplay, automatic route (expected: AirPlay 2 native, transient pairing)
-    mkfifo run/kueche.cmd
+    mkfifo run/homepod.cmd
     bin-prebuilt/cliairplay-macos-arm64 --protocol auto --port 7000 --volume 15 --if 192.0.2.85 \
-      --cmdpipe run/kueche.cmd --client-name Pegel --debug 5 \
+      --cmdpipe run/homepod.cmd --client-name Pegel --debug 5 \
       --txt "acl=0 features=0x4A7FCA00,0x3C354BD0 flags=0x98404 model=AudioAccessory6,1 protovers=1.1 srcvers=1005.13.2 osvers=27.2.1" \
       192.0.2.61 < ../shared/testton.s16le.raw &
-    printf 'START_UNIX_MS=0\nACTION=START\n' > run/kueche.cmd     # after "[STATUS] connected"
-    printf 'ACTION=STOP\n' > run/kueche.cmd                        # after the tone
+    printf 'START_UNIX_MS=0\nACTION=START\n' > run/homepod.cmd     # after "[STATUS] connected"
+    printf 'ACTION=STOP\n' > run/homepod.cmd                        # after the tone
 
     # B: upstream cliraop, AirPlay 1
     bin-prebuilt/cliraop-macos-arm64 -p 7000 -v 15 -a -t 0,3,5 -o AudioAccessory6,1 -d 6 192.0.2.61 - \

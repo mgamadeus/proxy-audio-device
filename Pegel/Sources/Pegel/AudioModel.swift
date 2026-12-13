@@ -102,8 +102,11 @@ final class AudioModel: ObservableObject {
         }
         if !airPlayViaSystem { browser.start() }
         refresh()
-        restoreLocalVolumeAfterCrash()
-        restoreProxyVolume()
+        // A preview instance (--preview, for screenshots) runs next to the real app and must not move levels.
+        if !CommandLine.arguments.contains("--preview") {
+            restoreLocalVolumeAfterCrash()
+            restoreProxyVolume()
+        }
         holdRemembering = false
     }
 
@@ -483,7 +486,7 @@ final class AudioModel: ObservableObject {
         }
     }
 
-    // MARK: Remembered proxy levels (the driver does not persist its volume)
+    // MARK: Remembered proxy levels (per target; the driver itself only keeps one level)
 
     private var savedVolumes: [String: Float] {
         get { (defaults.dictionary(forKey: savedVolumesKey) as? [String: Double])?.mapValues { Float($0) } ?? [:] }
@@ -498,8 +501,9 @@ final class AudioModel: ObservableObject {
         savedVolumes = saved
     }
 
-    /// The driver does not persist its volume. After the audio service restarts it reports full level
-    /// (or zero), so put back the last level this app saw for the current target.
+    /// A second line behind the driver, which stores its level itself since 4b0fc22: if the proxy comes up
+    /// at full level (or zero) after the audio service restarted, put back the last level this app saw
+    /// for the current target.
     private func restoreProxyVolume() {
         guard viaProxy, volumeAvailable, let uid = activeOutputUID, let saved = savedVolumes[uid] else { return }
         let atStartupValue = volume >= 0.99 || volume <= 0.001

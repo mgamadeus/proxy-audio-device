@@ -15,7 +15,8 @@ that part is in [airplay.md](airplay.md).
   Which it is, is asked from the device at run time (`kAudioHardwareServiceDeviceProperty_VirtualMainVolume`
   is settable or not), not from a list.
 - **Never louder than before by surprise.** The level is remembered per target device and put back when
-  that device is chosen again; a device seen for the first time starts at 20 %, an AirPlay speaker at 20 %.
+  that device is chosen again; a device routed through the driver for the first time starts at 20 %, and so
+  does an AirPlay speaker. (A device with its own level control keeps the level it has.)
 - German and English, by the system language: `L("Deutsch", "English")` in the code, no string files.
 - Bundle ID `net.gerdan.Pegel`, `LSUIElement`, macOS 14.4 or later (for `NSMenuItem.subtitle`), arm64.
 
@@ -88,16 +89,25 @@ A binary started from `.build/` instead of the app bundle uses the domain `Pegel
 
 ## Build, run, look at it
 
-    cd Pegel
+All commands on this page are run in `Pegel/`.
+
+    swift build -c release --arch arm64       # the bare binary .build/out/Products/Release/Pegel, for the command line modes
     ./make-app.sh                 # build/Pegel.app, signed with the local Developer ID (ad hoc if there is none)
     open build/Pegel.app
 
-    swift build -c release --arch arm64       # the bare binary, for the command line modes
+**`make-app.sh` deletes and rebuilds `build/Pegel.app`, the very bundle the owner's Pegel runs from** and
+that starts at login. The running process goes on with the old code until it is started again, but there is
+no way to build a bundle "on the side": build the bundle only from a state that may go into use, and
+experiment with the bare binary. The bundle does not record the commit it was built from; note it in
+`CLAUDE.local.md` when you replace the app.
 
 **Replacing the running app** (it is the owner's daily tool, so check the state afterwards):
 
+    pgrep -lf "Pegel.app/Contents/MacOS/cliairplay"      # any line: it is sending to a speaker right now
     pid=$(pgrep -f "Pegel.app/Contents/MacOS/Pegel$"); kill "$pid"; sleep 1.5; open build/Pegel.app
     osascript -e 'output volume of (get volume settings)'; ../build/padctl status
+
+Ending it while it sends stops the sound on the speakers; it puts the Mac's level back on the way out.
 
 Never `pkill -f`, never a broad pattern: other sessions run on the same Mac.
 
@@ -106,14 +116,21 @@ Never `pkill -f`, never a broad pattern: other sessions run on the same Mac.
 another display, so a screen region is not reliable). Wait about a second after the line before capturing,
 else the picture is taken mid-fade. `--preview-receiver <name>` switches an AirPlay receiver on three
 seconds in. Started with `open -n build/Pegel.app --stdout <file> --args --preview 6` it is a second
-instance with a second menu bar item for those seconds.
+instance with a second menu bar item for those seconds. A preview instance leaves the levels alone, but it
+is a full instance otherwise: what is clicked or switched on in it happens.
 
-    .build/out/Products/Release/Pegel --preview 8 > preview.log &
+    mkdir -p /tmp/pegel-shot
+    .build/out/Products/Release/Pegel --preview 8 > /tmp/pegel-shot/preview.log &
     # wait for PREVIEW_WINDOW in preview.log, sleep 1, then:
-    screencapture -x -o -l "$(awk '/PREVIEW_WINDOW/{print $2}' preview.log)" menu.png
+    screencapture -x -o -l "$(awk '/PREVIEW_WINDOW/{print $2}' /tmp/pegel-shot/preview.log)" /tmp/pegel-shot/menu.png
 
-**Command line modes** (`main.swift`): `--system-sound list | press "<entry>"`, `--tap-capture <s> <file>
-[--mute]`, `--airplay-test …` (see [testing.md](testing.md)), `--preview …`; without any, the app.
+The bare binary finds the sender as `vendor/cliairplay` in the current directory (or through
+`PEGEL_CLIAIRPLAY`); started from elsewhere the menu says the sender program is missing. Keep logs and
+pictures out of the repository: a picture of the menu shows the names of the devices at home.
+
+**Command line modes:** `--system-sound list | press "<entry>"`, `--tap-capture <s> <file> [--mute]`,
+`--airplay-test …` (all in `main.swift`, see [testing.md](testing.md)); `--preview …` (the app itself, in
+`StatusMenu.swift`); without any, the app.
 
 ## Signing and permissions
 

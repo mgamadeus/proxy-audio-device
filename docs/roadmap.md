@@ -20,8 +20,9 @@ State of 2026-12-13. Finished items are removed from the open lists; what they s
 ## The owner still has to decide
 
 1. **A fork on GitHub?** Until then nothing is pushed. If it becomes public: `net.gerdan.Pegel` is the
-   owner's domain in the bundle ID; the tracked files hold no names, addresses or identities by design, but
-   check again before the first push (`git grep` for the names in `CLAUDE.local.md`).
+   owner's domain in the bundle ID; the tracked files are meant to hold no names of people or devices at
+   home, no addresses and no identities. Check again before the first push (`git grep -i` for the names in
+   `CLAUDE.local.md`), and tell the owner that every commit carries their name and e-mail as author.
 2. **Pegel in `/Applications`?** It runs from `Pegel/build/Pegel.app`, and "start at login" points there.
    Every `make-app.sh` replaces that bundle.
 3. **Retire upstream's settings app** once Pegel can set buffer size and device name.
@@ -48,9 +49,11 @@ In the order that seems most useful.
 1. **Buffer size and device name in the menu** (or a small settings sheet), so the old settings app can go.
 2. **Behaviour after sleep** while sending: the engine retries with growing pauses, untested.
 3. **A setting for the AirPlay delay** (`delayMs`, now fixed at 500): lower for speech, higher for safety.
+   Open with the owner: menu entry or a sheet, which steps. The sender wants at least 250 ms of lead.
 4. **Say why a speaker is missing or failed** more precisely than one line under its name; an entry to
    forget a pairing.
-5. **An own app icon and menu bar symbol**; a version number that moves (`make-app.sh` writes 0.1.0 / 1).
+5. **An own app icon and menu bar symbol**; a version number that moves (`make-app.sh` writes 0.1.0 / 1) and
+   the commit the bundle was built from in its Info.plist, so the running app can be told apart.
 6. From the first concept, not started: level meter of the active microphone, shortcuts for favourite
    devices, sample rate, a hint when the target device is gone.
 7. Tighter sync (PTP) for two speakers in one room: needs a helper running as root. Only if the owner asks.

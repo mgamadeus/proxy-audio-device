@@ -79,7 +79,10 @@ Everything about being in step is here, on one serial queue.
 - **The capture's clock against the wall clock:** each chunk's lateness against the timeline is measured;
   the smallest value over four seconds is the difference. Beyond 6 ms it is corrected for all senders at
   once, by inserting silence or dropping frames, in a silent moment, or at once beyond 80 ms.
-- **A sender that fell behind** (it acknowledged its start too late, or the network stalled) pads silence
+- **A start that came too late:** when the sender reports `started` with `at_unix_ms` more than 2 ms after
+  the requested time, the engine logs "start moved by N ms" and starts that sender afresh, up to twice;
+  after that it lets it play (then that speaker is behind by N ms).
+- **A sender that fell behind** while playing (the network stalled, the process was held up) pads silence
   and reports `REANCHOR shifted_frames=N`: it now plays N frames later than planned. The engine leaves out N
   frames of audio for that sender, which puts it back on the plan. Three such reports within ten seconds:
   the sender is started afresh instead.
@@ -88,7 +91,8 @@ Everything about being in step is here, on one serial queue.
   final and shown under the speaker's name for 20 s.
 - While sending, the process holds an activity assertion (`userInitiatedAllowingIdleSystemSleep`).
 - The log is `~/Library/Logs/Pegel/airplay.log` (every status line except the per-second ones, plus the
-  engine's own lines such as `timeline corrected by …`); it starts over at 2 MB.
+  engine's own lines such as `timeline corrected by …`); it starts over at 2 MB. Every instance writes
+  there, also test and preview runs: go by the time stamps when reading the owner's runs.
 
 What a pause of the process costs, measured against real speakers: up to about 150 ms nothing; from about
 400 ms each sender reports one shift (about 0.36 s) and is put back in step, audible as one gap.
@@ -133,6 +137,12 @@ down are forgotten, so choosing it again pairs anew.
 Receiver is set to "Current User" answers 403 to transient pairing and to pairing with a code: it only
 takes devices of the same Apple account, and the alert says so.
 
+**Pair through the app's menu, not with `--pair` of the bare binary.** The client ID is in the preferences
+(`airPlayClientID`), and the bare binary has another preferences domain than the app (`Pegel` instead of
+`net.gerdan.Pegel`), while the keys go to the same keychain service: keys paired from the terminal would
+be offered by the app under a different client ID. `--pair` is for the stand-in. Not known: which AirPlay
+access settings of an Apple TV ("anyone on the same network", "only people sharing this home") allow it.
+
 ## Through the system's Sound menu (`SystemSoundMenu.swift`)
 
 AirPlay receivers are not Core Audio devices until the system has selected one (then there is one device
@@ -159,7 +169,9 @@ AirPlay receivers are not Core Audio devices until the system has selected one (
 
 ## Limits and what is not known
 
-- 500 ms of delay with no compensation. Lowering `delayMs` leaves less room for a late start: the HomePod
+- 500 ms of delay with no compensation; that is the time the start is planned and acknowledged for, the
+  audible delay was never measured. `delayMs` is read when a sender starts, so a setting for it has to
+  start the senders afresh to take effect while sending. Lowering `delayMs` leaves less room for a late start: the HomePod
   acknowledged one start only about 100 ms before it was due.
 - NTP timing: fine across rooms; two speakers side by side as a stereo pair would need PTP.
 - Macs as receivers do not work unless they accept everyone on the network.

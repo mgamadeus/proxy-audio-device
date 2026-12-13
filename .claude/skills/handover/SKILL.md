@@ -35,8 +35,8 @@ Personal data stays out of tracked files. Check what you add:
 
     git diff --cached | grep -nE "192\.168\.|/Users/[a-z]+|Developer ID Application: " || echo clean
 
-and look for the names listed in `CLAUDE.local.md` (devices at home, people). Screenshots that show device
-names are personal too. The bundle ID `net.gerdan.Pegel` is known and stays.
+and look for the names listed in `CLAUDE.local.md` (devices at home, people), also transliterated and in
+file names inside quoted logs (`git grep -i`). Screenshots that show device names are personal too. The bundle ID `net.gerdan.Pegel` is known and stays.
 
 ## The commit
 

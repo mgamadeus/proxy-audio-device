@@ -5,16 +5,18 @@ description: Build and sign Pegel (the menu bar app in Pegel/), replace the runn
 
 # Build, run and look at Pegel
 
-Background: `docs/pegel.md`. Work from the repository root.
+Background: `docs/pegel.md`. Every block here starts in the repository root.
 
 ## Build
 
-    cd Pegel
-    swift build -c release --arch arm64     # while working; the bare binary is .build/out/Products/Release/Pegel
-    ./make-app.sh                           # the bundle build/Pegel.app, with the AirPlay sender, signed
-    codesign --verify --strict --deep build/Pegel.app && echo ok
+    (cd Pegel && swift build -c release --arch arm64)   # while working; the bare binary is Pegel/.build/out/Products/Release/Pegel
+    (cd Pegel && ./make-app.sh)                         # the bundle Pegel/build/Pegel.app, with the AirPlay sender, signed
+    codesign --verify --strict --deep Pegel/build/Pegel.app && echo ok
 
 `make-app.sh` downloads the pinned sender on first use (`fetch-cliairplay.sh`, check sum in the script).
+**It deletes and rebuilds the bundle the owner's Pegel runs from** (and starts from at login). The running
+process keeps the old code until restarted, but build the bundle only from a state that may go into use;
+try things with the bare binary.
 A build error "ambiguous use of 'init'" or similar after an edit: fix it, do not work around it with flags.
 
 ## Put it into use
@@ -22,6 +24,7 @@ A build error "ambiguous use of 'init'" or similar after an edit: fix it, do not
 The running Pegel is the owner's daily tool. Replace it only when the change is meant to reach them, and
 check the state afterwards.
 
+    pgrep -lf "Pegel.app/Contents/MacOS/cliairplay"        # any line: it is sending to a speaker right now
     pid=$(pgrep -f "Pegel.app/Contents/MacOS/Pegel$")      # the app itself, not a test instance
     [ -n "$pid" ] && kill "$pid"; sleep 1.5
     open Pegel/build/Pegel.app; sleep 4
@@ -29,19 +32,24 @@ check the state afterwards.
     osascript -e 'output volume of (get volume settings)'
     build/padctl status                                    # target and buffer of the driver, unchanged?
 
-- If Pegel was sending to AirPlay speakers, ending it stops that; say so before, or wait.
+- If Pegel is sending to AirPlay speakers (first line above), ending it stops the sound there: wait until
+  it no longer does, unless the owner asked for the replacement now.
+- Note the commit the bundle was built from in `CLAUDE.local.md`; the bundle does not record it.
 - `open` fails with −600 right after an instance ended: wait a second and try again.
 - Never `pkill -f`. `pkill -x Pegel` ends every Pegel including test instances.
 - A permission prompt may appear on the owner's screen after a new bundle starts. Leave it to the owner.
 
 ## Look at the menu
 
-    B=Pegel/.build/out/Products/Release/Pegel              # or the bundle's binary, see below
-    $B --preview 8 > /tmp/pegel-preview.log 2>&1 &
-    until grep -q PREVIEW_WINDOW /tmp/pegel-preview.log; do sleep 0.3; done; sleep 1
-    screencapture -x -o -l "$(awk '/PREVIEW_WINDOW/{print $2}' /tmp/pegel-preview.log)" /tmp/pegel-menu.png
+    mkdir -p /tmp/pegel-shot
+    export PEGEL_CLIAIRPLAY=$PWD/Pegel/vendor/cliairplay   # else the bare binary shows "sender program missing"
+    Pegel/.build/out/Products/Release/Pegel --preview 8 > /tmp/pegel-shot/preview.log 2>&1 &
+    until grep -q PREVIEW_WINDOW /tmp/pegel-shot/preview.log; do sleep 0.3; done; sleep 1
+    screencapture -x -o -l "$(awk '/PREVIEW_WINDOW/{print $2}' /tmp/pegel-shot/preview.log)" /tmp/pegel-shot/menu.png
 
-Then read the PNG. The menu opens on screen for those seconds, as a second menu bar item.
+Then read the PNG. The menu opens on screen for those seconds, as a second menu bar item. A preview
+instance does not move levels, but it is a full instance: do not click in it. An empty picture: the
+terminal lacks the Screen Recording permission (the owner's step).
 
 - Capture the *window* (`-l`), not a region: the menu may open on another display.
 - Capturing less than a second after the line gives a half-faded picture.

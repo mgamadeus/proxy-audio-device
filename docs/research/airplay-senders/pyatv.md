@@ -52,7 +52,7 @@ pyatv scans `_raop._tcp` and `_airplay._tcp` with its own mDNS client (it binds 
 | Receiver | Model | pyatv picks | Pairing |
 |---|---|---|---|
 | the HomePod | AudioAccessory6,1 | AirPlay v2, transient credentials | NotNeeded |
-| the third-party streamer | 851N | AirPlay v2, transient credentials | NotNeeded |
+| the third-party streamer | a third-party model | AirPlay v2, transient credentials | NotNeeded |
 | the Apple TV | AppleTV6,2 | AirPlay v2 | Mandatory |
 | the Mac mini, this Mac, the second MacBook | Mac | AirPlay v2 | Mandatory |
 

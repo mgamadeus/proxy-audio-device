@@ -23,7 +23,8 @@ interfaces that have no level control of their own.
   512 frames, active condition `userActive`, lowest level −40 dB.
 - What it keeps in the plug-in storage of the host (`WriteToStorage` / `CopyFromStorage`; on disk in
   `/Library/Preferences/Audio/com.apple.audio.SystemSettings.plist`): `outputDeviceUID`,
-  `outputDeviceBufferFrameSize`, `deviceName`, `outputDeviceActiveCondition`, and since `4b0fc22`
+  `outputDeviceBufferFrameSize`, `deviceName`, `outputDeviceActiveCondition`,
+  `outputDeviceHideWhenUnavailable`, and since `4b0fc22`
   `outputVolumeLeft`, `outputVolumeRight`, `outputMute`.
 
 ## Configuration: the "box" protocol
@@ -36,8 +37,10 @@ the box object:
 3. **Read** a value: write the negative `ConfigType` to `kAudioObjectPropertyIdentify`, then read
    `kAudioObjectPropertyName`. Types: 1 `outputDevice` (a UID), 2 `outputDeviceBufferFrameSize`,
    3 `deviceName`, 4 `deviceActiveCondition`, 5 `deviceHideWhenUnavailable`.
-4. **Write** a value: set `kAudioObjectPropertyName` to `"outputDevice=<UID>"`,
-   `"outputDeviceBufferFrameSize=<n>"` or `"deviceName=<name>"`.
+4. **Write** a value: set `kAudioObjectPropertyName` to `"<key>=<value>"` with one of the keys
+   `outputDevice` (a UID), `outputDeviceBufferFrameSize`, `deviceName`, `outputDeviceActiveCondition`
+   (0 `proxiedDeviceActive`, 1 `userActive`, 2 `always`), `outputDeviceHideWhenUnavailable`
+   (`parseConfigurationString` in `ProxyAudioDevice.cpp`). `padctl` and Pegel use the first three.
 
 Weak points of this (from the analysis): the two globals behind it are not synchronised, only one
 configurator at a time, no errors, no notification (`padctl` sleeps 300 ms instead), and
@@ -126,8 +129,12 @@ Reference values, 48 kHz, one browser tab as the source, same day, one run each:
 ## Analysis of 2026-12-13
 
 A read-only review of the driver. **[P]** = proven in the code or on the running system, **[A]** = an
-assumption with a reason. Line numbers are those of commit `6845ad8`; `4b0fc22` moved later lines down by up
-to about 130, so search for the function name.
+assumption with a reason. **Line numbers are those of commit `6845ad8`** (`git show 6845ad8:proxyAudioDevice/ProxyAudioDevice.cpp`
+shows the file they fit). `4b0fc22` added 94 lines to the file: in the IO functions near its end the
+numbers are now 32 higher, further down up to 94. The functions meant: `DoIOOperation` (the proxy's side,
+`IOMutex`), `outputDeviceIOProc` (the target's side: `stateMutex`, the `syslog` calls), `GetZeroTimeStamp`
+and `resetInputData`, `setupTargetOutputDevice` (search and set-up of the target), `StartIO` / `StopIO`,
+and `monitorUserActivity` (the 2 Hz timer, also the watchdog of #79; "the timer" below).
 
 1. **The driver's IO path is cheap; the three to five points in coreaudiod come mostly from the design. [P/A]**
    Per cycle: no format conversion (native Float32), two `memcpy` of about 4 kB, one scalar loop, `pow()`

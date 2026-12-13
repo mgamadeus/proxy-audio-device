@@ -127,9 +127,9 @@ Blocked by point 2: no connection, no pairing, no audio. What is known:
 
 Command to run once Local Network access exists (my variant, 15 %, stops by itself after 4 s):
 
-    mkdir <eval>/shared/kueche.lock && \
+    mkdir <eval>/shared/homepod.lock && \
     <eval>/scout/build/airplay_send_stdin 192.0.2.61 --port 7000 --homepod --volume 15 --max-seconds 4 \
-      < <eval>/shared/testton.s16le.raw ; rmdir <eval>/shared/kueche.lock
+      < <eval>/shared/testton.s16le.raw ; rmdir <eval>/shared/homepod.lock
 
 Success looks like `Cast: AirPlay 2 stream SETUP ok, dataPort=...`, then `>> streaming`, and no `session closed by the receiver` within the 4 s.
 

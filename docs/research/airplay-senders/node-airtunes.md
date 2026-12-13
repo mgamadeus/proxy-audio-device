@@ -127,7 +127,7 @@ Not tested: signing inside Pegel.app with hardened runtime (Node and bun should 
 - **Only read in code:** the AirPlay 2 path beyond the first two requests (pairing, SETUP, encryption, NTP timing).
 - **Not verified:** anything on the real HomePod.
 
-No process is left running and `shared/kueche.lock` is free. One slip: a cleanup command of mine ran `rmdir` on the lock without checking who held it; the shared folder's modification time (15:31:21, before that command) shows it removed nothing.
+No process is left running and `shared/homepod.lock` is free. One slip: a cleanup command of mine ran `rmdir` on the lock without checking who held it; the shared folder's modification time (15:31:21, before that command) shows it removed nothing.
 
 Files are in `<eval>/airtunes/`:
 - `test/play.js` (minimal sender)

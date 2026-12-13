@@ -7,6 +7,7 @@
   tone.s16le.raw     4 s of 440 Hz at -30 dBFS
   tone.wav           the same tone, to play through the system (afplay) when the capture is checked
 """
+import os
 import math
 import random
 import struct
@@ -17,6 +18,8 @@ folder = sys.argv[1] if len(sys.argv) > 1 else "."
 rate = 44100
 
 generator = random.Random(1)
+os.makedirs(folder, exist_ok=True)
+
 noise = bytearray()
 for _ in range(3 * rate):
     left = int(generator.uniform(-1, 1) * 5600)

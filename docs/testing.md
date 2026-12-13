@@ -49,7 +49,7 @@ subnet, because Pegel binds each sender to the interface on the receiver's subne
 | `--volume <0-100>`, `--volume-at <s>:<%>` | level at start; change the first receiver's level while playing |
 | `--stagger <s>` | switch the receivers on that far apart |
 | `--delay <ms>` | the delay between Mac and speakers (default 500) |
-| `--pair <name>`, `--unpair <name>` | pair (the code is asked for on the terminal), forget the keys |
+| `--pair <name>`, `--unpair <name>` | pair (the code is asked for on the terminal), forget the keys. For stand-ins: a real receiver is paired through the app's menu, see airplay.md |
 | `--include-self` | do not leave out this Mac's own receiver |
 
 It prints every status line and the engine's own lines, and follows a change of the default output device
@@ -70,10 +70,11 @@ level; the speakers are occupied for that time and their AirPlay level is left a
     python3 Pegel/tests/make_test_audio.py /tmp/pegel-audio
     PEGEL_CLIAIRPLAY=$P/vendor/cliairplay $B --airplay-test 1 --list
     PEGEL_CLIAIRPLAY=$P/vendor/cliairplay $B --airplay-test 40 --receiver "<name>" --receiver "<name 2>" \
-        --stagger 3 --volume 5 --file /tmp/pegel-audio/silence.s16le.raw > run.log 2>&1
-    grep -E "REANCHOR|timeline|ended|failed|error" run.log
+        --stagger 3 --volume 5 --file /tmp/pegel-audio/silence.s16le.raw > /tmp/pegel-audio/run.log 2>&1
+    grep -E "REANCHOR|timeline|start moved|ended|failed|error" /tmp/pegel-audio/run.log
 
-Read it like this: `started requested_unix_ms == at_unix_ms` is a start on time; a `REANCHOR` while playing
+Read it like this: `started requested_unix_ms == at_unix_ms` is a start on time ("start moved by N ms":
+it was not, and the sender is started afresh, up to twice); a `REANCHOR` while playing
 is a shift (one at the very end, when everything is stopped, is harmless); `timeline corrected` by a few
 milliseconds once is the initial alignment.
 
@@ -113,6 +114,8 @@ back and read `build/padctl status` and the level afterwards.
   owner do it.
 - **Only your own processes.** End what you started by its PID. `pkill -x Pegel` (exact name) is the widest
   pattern allowed; never `pkill -f`.
+- **Logs, recordings and screenshots go to `/tmp/pegel-…`**, not into the repository: they hold the names
+  and addresses of the devices at home.
 - **Leave things as they were:** default output and input, the driver's target (`padctl status`), the level,
   the running Pegel, no leftover sender processes (`pgrep -lf cliairplay`), no second Pegel in the menu bar.
 - zsh on the owner's Mac shadows `log` and `ls`: use `/usr/bin/log` and `/bin/ls`.

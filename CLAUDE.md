@@ -28,7 +28,8 @@ If the file is missing, this is another machine: ask the owner before touching a
   different, and "not checked" is a valid result. Do not report sound as working from a log alone.
 - **Commit before returning.** After a request is done, run the checks that fit (docs/testing.md), and
   commit what you changed, in English, saying what changed and how it was checked. Keep unrelated changes
-  out. Do not amend or rewrite existing history.
+  out. Do not amend or rewrite existing history. Existing commits end with a `Co-Authored-By:` line for the
+  model that wrote them; keep doing what your harness asks for there.
 - **Do not push and do not create a remote.** `origin` is upstream; there is no fork on GitHub yet and
   whether there will be one is the owner's decision.
 - **Keep the documentation true** in the same commit as the change; see "Keeping this true" in

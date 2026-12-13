@@ -32,6 +32,9 @@ its source is the closest reference when something in the protocol handling is u
 - `cliairplay` needs `--if <local address>` on a Mac with a VPN, otherwise it binds to the VPN interface.
 - Macs as receivers refuse both transient pairing and pairing with a code (HTTP 403) while their AirPlay
   Receiver is set to "Current User". An Apple TV wants pairing with a code.
+- **Delay.** The cliairplay report reckons with about 2 s (the sender's default lead). Pegel does not use
+  the default: it names the start time itself, 500 ms ahead, and both real receivers acknowledged the start
+  for exactly that time. So 500 ms is what the protocol shows; the audible delay was never measured.
 - `--timing ntp` is enough for rooms and leaves UDP 319/320 to the system. PTP would need a helper running
   as root.
 
