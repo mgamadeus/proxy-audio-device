@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(swift build:*)",
+      "Bash(./make-app.sh)",
+      "Bash(./fetch-cliairplay.sh)",
+      "Bash(./build-local.sh)",
+      "Bash(bash tests/run-audio-wake-tests.sh)",
+      "Bash(bash tests/run-audio-latency-tests.sh)",
+      "Bash(Pegel/tests/run-standin-tests.sh)",
+      "Bash(tests/run-standin-tests.sh)",
+      "Bash(build/padctl status)",
+      "Bash(codesign --verify:*)",
+      "Bash(git status:*)",
+      "Bash(git log:*)",
+      "Bash(git diff:*)"
+    ],
+    "ask": [
+      "Bash(git push:*)",
+      "Bash(git remote add:*)",
+      "Bash(gh repo:*)"
+    ],
+    "deny": [
+      "Bash(sudo:*)",
+      "Bash(pkill -f:*)",
+      "Bash(killall coreaudiod:*)"
+    ]
+  }
+}

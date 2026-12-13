@@ -1,0 +1,136 @@
+# Pegel, the menu bar app
+
+Pegel switches output and input device, sets the volume, routes devices without a level control through
+the driver, and sends the Mac's sound to AirPlay speakers. This page is the app without AirPlay sending;
+that part is in [airplay.md](airplay.md).
+
+## What it is built to
+
+- **The menu is the system's.** A plain `NSStatusItem` with an `NSMenu`: the system draws the surface
+  (glass), selection, section headers and key equivalents. Own views exist only where a menu item cannot do
+  it: the sliders (`NSSlider`) and the switches (`NSSwitch`). The owner turned down a SwiftUI window with
+  drawn controls for exactly this reason; do not go back to one.
+- **The route is chosen for the user.** A device with its own level control becomes the default output
+  directly. A device without one is entered as the driver's target and the proxy becomes the default output.
+  Which it is, is asked from the device at run time (`kAudioHardwareServiceDeviceProperty_VirtualMainVolume`
+  is settable or not), not from a list.
+- **Never louder than before by surprise.** The level is remembered per target device and put back when
+  that device is chosen again; a device seen for the first time starts at 20 %, an AirPlay speaker at 20 %.
+- German and English, by the system language: `L("Deutsch", "English")` in the code, no string files.
+- Bundle ID `net.gerdan.Pegel`, `LSUIElement`, macOS 14.4 or later (for `NSMenuItem.subtitle`), arm64.
+
+## Layout
+
+    Pegel/
+      Package.swift            SwiftPM, one executable target, no dependencies
+      make-app.sh              builds, assembles and signs build/Pegel.app
+      fetch-cliairplay.sh      downloads the pinned AirPlay sender into vendor/ (not in git)
+      Sources/Pegel/
+        main.swift             entry; the command line modes for checks (below)
+        StatusMenu.swift       StatusMenuController: builds the menu, the item views, the preview mode
+        AudioModel.swift       the state the menu shows and every action behind it (@MainActor)
+        AudioSystem.swift      thin wrapper around Core Audio: devices, defaults, level, mute, listeners
+        ProxyControl.swift     the driver's box protocol (see driver.md)
+        DeviceStyle.swift      title, subtitle and symbol per device; the green; the round badge
+        SystemSoundMenu.swift  operates the system's Sound menu through Accessibility (AirPlay, old way)
+        SystemAudioTap.swift   captures the system's sound            ┐
+        AirPlayReceivers.swift finds receivers (Bonjour)              │
+        AirPlaySender.swift    one sender process                     ├ airplay.md
+        AirPlayEngine.swift    the common timeline                    │
+        AirPlayPairing.swift   pairing with a code, the keychain      ┘
+      tests/                   stand-in sender and checks, see testing.md
+
+## How the parts work together
+
+- `StatusMenuController` owns an `AudioModel` and rebuilds the menu when the model's *signature* changes
+  (the list of devices, what is active, AirPlay states). Level changes only update the slider views. The
+  menu is also refreshed in `menuNeedsUpdate`.
+- `AudioModel.refresh()` reads everything from Core Audio: the devices (the proxy itself, devices with
+  transport AirPlay and Pegel's own capture device are left out of the list), the defaults, and whether the
+  default output is the proxy; then the *active* output shown is the proxy's target.
+- `selectOutput`: ends AirPlay sending first. For a device without a level control it sets the proxy's
+  level to the remembered value (or 20 %), writes the target (`ProxyControl.setTarget`) and makes the proxy
+  the default output and system output. Otherwise it makes the device the default directly.
+- The level shown and set is that of the *control device*: the proxy when routing through it, else the
+  default output. Mute likewise.
+- **After a restart of the audio service** (`kAudioHardwarePropertyServiceRestarted`) the model holds back
+  remembering for a moment and puts the proxy's level back if it came up at 0 or 100 %. The driver stores
+  its level itself since `4b0fc22`; this stays as a second line.
+- **Start at login** is `SMAppService.mainApp`; it registers the app at the path it runs from.
+
+### UserDefaults (`net.gerdan.Pegel`)
+
+| Key | What |
+|---|---|
+| `volumeByTargetUID` | level per device routed through the proxy |
+| `airPlayViaSystem` | the switch "Über macOS schalten" |
+| `airPlayVolumes` | level per AirPlay receiver (percent), by receiver ID |
+| `localVolumeBeforeAirPlay` | the Mac's level while sending, to put back if the app ended without doing so |
+| `airPlayClientID` | the identity used for pairing |
+| `airPlayNames` | names last read from the system's Sound menu (only the old way) |
+
+A binary started from `.build/` instead of the app bundle uses the domain `Pegel` instead.
+
+## Pitfalls that were hit
+
+- **While a menu is open the main dispatch queue stands still**, and so do `Task { @MainActor }` and
+  timers in the default run loop mode. Anything that must reach the UI while the menu is open goes through
+  `onMainRunLoop { … }` (`RunLoop.main.perform(inModes: [.common])` plus `CFRunLoopWakeUp`). Core Audio
+  listeners are on their own queue (`AudioSystem.listen`), not on the main queue, for the same reason.
+- **No `item.state = .on`.** `menu.showsStateColumn = false` removes the check mark column; setting a state
+  on any item brings it back. The active device is shown by the filled green badge, and
+  `setAccessibilityValue` carries the state for VoiceOver.
+- **Device names contain no-break spaces** (U+00A0), those from Core Audio and those from Bonjour. Names
+  are normalised when read; compare only normalised names.
+- `kAudioHardwareServiceDeviceProperty_VirtualMainVolume` needs `import AudioToolbox`.
+- `open` returns error −600 when the app is started again right after an instance ended; wait a second.
+- The app is `LSUIElement`: bring it forward with `NSApp.activate(ignoringOtherApps: true)` before an alert.
+
+## Build, run, look at it
+
+    cd Pegel
+    ./make-app.sh                 # build/Pegel.app, signed with the local Developer ID (ad hoc if there is none)
+    open build/Pegel.app
+
+    swift build -c release --arch arm64       # the bare binary, for the command line modes
+
+**Replacing the running app** (it is the owner's daily tool, so check the state afterwards):
+
+    pid=$(pgrep -f "Pegel.app/Contents/MacOS/Pegel$"); kill "$pid"; sleep 1.5; open build/Pegel.app
+    osascript -e 'output volume of (get volume settings)'; ../build/padctl status
+
+Never `pkill -f`, never a broad pattern: other sessions run on the same Mac.
+
+**Looking at the menu without a person.** `--preview <seconds>` opens the menu and prints
+`PREVIEW_WINDOW <n>`; `screencapture -x -o -l <n> shot.png` takes exactly that window (the menu may be on
+another display, so a screen region is not reliable). Wait about a second after the line before capturing,
+else the picture is taken mid-fade. `--preview-receiver <name>` switches an AirPlay receiver on three
+seconds in. Started with `open -n build/Pegel.app --stdout <file> --args --preview 6` it is a second
+instance with a second menu bar item for those seconds.
+
+    .build/out/Products/Release/Pegel --preview 8 > preview.log &
+    # wait for PREVIEW_WINDOW in preview.log, sleep 1, then:
+    screencapture -x -o -l "$(awk '/PREVIEW_WINDOW/{print $2}' preview.log)" menu.png
+
+**Command line modes** (`main.swift`): `--system-sound list | press "<entry>"`, `--tap-capture <s> <file>
+[--mute]`, `--airplay-test …` (see [testing.md](testing.md)), `--preview …`; without any, the app.
+
+## Signing and permissions
+
+- `make-app.sh` signs the sender (`--identifier net.gerdan.Pegel.cliairplay`) and then the app with the first
+  "Developer ID Application" identity in the keychain, without a timestamp. It is not notarised: fine on
+  the Mac that built it, not for handing to others.
+- Permissions belong to the bundle ID and, for a Developer ID build, survive a rebuild:
+  **System Audio Recording** (the capture), **Local Network** (finding and reaching speakers),
+  **Accessibility** (only for "Über macOS schalten"). The system asks for each when it is first needed; the
+  person answers, never a script.
+- A bare binary started from a terminal is judged by the terminal's permissions: it has the terminal's
+  Local Network access but not the app's System Audio Recording. That is why checks against real speakers
+  use the bare binary with a file as source, and checks of the capture use the app bundle with a stand-in
+  sender.
+
+## The old settings app
+
+`ProxyAudioDeviceSettings/` (Objective-C, from upstream) still builds with `build-local.sh` but is not
+installed. Pegel is meant to replace it: target device is there, buffer size and device name are not yet
+in the menu (`padctl buffer <n>` meanwhile).
