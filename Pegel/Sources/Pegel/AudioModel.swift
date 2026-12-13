@@ -101,8 +101,8 @@ final class AudioModel: ObservableObject {
         defaultOutputIsAirPlay = defaultOutputInfo?.transport == kAudioDeviceTransportTypeAirPlay
         if defaultOutputIsAirPlay, airPlayActive.isEmpty, let name = defaultOutputInfo?.name, airPlayNames.contains(name) {
             airPlayActive = [name]
-        } else if !defaultOutputIsAirPlay, !airPlayActive.isEmpty, Date().timeIntervalSince(lastAirPlayChange) > 8 {
-            // The output went back to a local device, by this app or anywhere else in the system.
+        } else if !defaultOutputIsAirPlay, !airPlayActive.isEmpty, Date().timeIntervalSince(lastAirPlayChange) > 20 {
+            // The output went back to a local device, or the receiver never connected.
             airPlayActive = []
         }
         activeOutputUID = viaProxy ? ProxyControl.targetUID() : defaultOutputInfo?.uid
@@ -202,7 +202,7 @@ final class AudioModel: ObservableObject {
         airPlayProblem = nil
         let local = localOutputNames
         // Give this app's own menu time to close before the system's opens.
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.25) {
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.15) {
             let result = SystemSoundMenu.run(pressing: name)
             DispatchQueue.main.async {
                 self.airPlayBusy = false
@@ -210,8 +210,15 @@ final class AudioModel: ObservableObject {
                 case .success(let entries):
                     let remote = entries.filter { !local.contains($0.name) }
                     self.airPlayNames = remote.map(\.name)
-                    self.airPlayActive = Set(remote.filter(\.selected).map(\.name))
+                    // The entries are from before the press. Receivers add to each other, so a
+                    // press on one that was off adds it, a press on one that was on removes it.
+                    var active = Set(remote.filter(\.selected).map(\.name))
+                    if let name, self.airPlayNames.contains(name) {
+                        if active.contains(name) { active.remove(name) } else { active.insert(name) }
+                    }
+                    self.airPlayActive = active
                     self.lastAirPlayChange = Date()
+                    self.scheduleAirPlayCheck()
                     self.defaults.set(self.airPlayNames, forKey: self.airPlayNamesKey)
                 case .failure(.menuExtraMissing):
                     self.airPlayProblem = L("„Ton“ muss in der Menüleiste eingeblendet sein", "“Sound” must be shown in the menu bar")
@@ -222,6 +229,13 @@ final class AudioModel: ObservableObject {
                 }
                 self.refreshSoon()
             }
+        }
+    }
+
+    /// A receiver that does not connect leaves the output where it was; drop the mark then.
+    private func scheduleAirPlayCheck() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 21) { [weak self] in
+            Task { @MainActor in self?.refresh() }
         }
     }
 

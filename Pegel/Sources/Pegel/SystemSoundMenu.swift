@@ -28,8 +28,8 @@ enum SystemSoundMenu {
         _ = AXIsProcessTrustedWithOptions(options)
     }
 
-    /// Opens the Sound menu, presses the entry called `name` if one is given, reads all entries
-    /// and closes the menu again. Blocks for about a second; call it off the main thread.
+    /// Opens the Sound menu, reads all entries as they are, presses the entry called `name` if one
+    /// is given and closes the menu again. Blocks for a few tenths of a second; call it off the main thread.
     static func run(pressing name: String?) -> Result<[SystemSoundEntry], Failure> {
         guard isTrusted else { return .failure(.notTrusted) }
         guard let extra = soundMenuExtra() else { return .failure(.menuExtraMissing) }
@@ -42,17 +42,19 @@ enum SystemSoundMenu {
             AXUIElementPerformAction(extra, kAXPressAction as CFString)
             opened = waitForEntries()
         }
-        guard var boxes = opened else { return .failure(.menuDidNotOpen) }
+        guard let boxes = opened else { return .failure(.menuDidNotOpen) }
+        // The state as it is before anything is pressed. The system shows a new selection only
+        // once the receiver has connected, which can take seconds; the caller works that out
+        // itself, so the menu can close right after the press.
+        let entries = boxes.map { SystemSoundEntry(name: entryName($0), selected: isSelected($0)) }
         if let name {
             guard let box = boxes.first(where: { entryName($0) == normalized(name) }) else {
                 return .failure(.entryMissing)
             }
             AXUIElementPerformAction(box, kAXPressAction as CFString)
-            // The system needs a moment to connect before the entries show the new state.
-            Thread.sleep(forTimeInterval: 0.8)
-            boxes = entryElements() ?? boxes
+            Thread.sleep(forTimeInterval: 0.1)
         }
-        return .success(boxes.map { SystemSoundEntry(name: entryName($0), selected: isSelected($0)) })
+        return .success(entries)
     }
 
     static func normalized(_ name: String) -> String {
