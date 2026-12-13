@@ -187,6 +187,42 @@ void AudioDevice::setupIOProc(AudioDeviceIOProc inProc, void *clientData) {
     if (err != noErr) {
         syslog(LOG_WARNING, "ProxyAudio: error: failed to setup proc id on device %u", id);
         procId = nullptr;
+        return;
+    }
+
+    disableInputStreamsForIOProc();
+}
+
+// This IO proc only plays. Without this the HAL also opens every input stream of the
+// device for it (an interface like the Scarlett has two), which is work nobody uses.
+void AudioDevice::disableInputStreamsForIOProc() {
+    AudioObjectPropertyAddress streamsAddress = {
+        kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMaster};
+    UInt32 streamsSize = 0;
+
+    if (AudioObjectGetPropertyDataSize(id, &streamsAddress, 0, NULL, &streamsSize) != noErr) {
+        return;
+    }
+
+    UInt32 streamCount = streamsSize / sizeof(AudioStreamID);
+
+    if (streamCount == 0) {
+        return;
+    }
+
+    UInt32 usageSize = offsetof(AudioHardwareIOProcStreamUsage, mStreamIsOn) + streamCount * sizeof(UInt32);
+    std::vector<Byte> storage(usageSize, 0);
+    AudioHardwareIOProcStreamUsage *usage = (AudioHardwareIOProcStreamUsage *)storage.data();
+    usage->mIOProc = (void *)procId;
+    usage->mNumberStreams = streamCount;
+    // mStreamIsOn stays zero for every stream: all inputs off.
+
+    AudioObjectPropertyAddress usageAddress = {
+        kAudioDevicePropertyIOProcStreamUsage, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMaster};
+    OSStatus usageErr = AudioObjectSetPropertyData(id, &usageAddress, 0, NULL, usageSize, usage);
+
+    if (usageErr != noErr) {
+        syslog(LOG_WARNING, "ProxyAudio: could not turn off input streams on device %u: %d", id, (int)usageErr);
     }
 }
 

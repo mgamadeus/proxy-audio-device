@@ -91,6 +91,8 @@ class ProxyAudioDevice {
     void setupAudioDevicesListener();
     void setupTargetOutputDevice(bool forceReconnect = false);
     void scheduleTargetDeviceRetry(int generation);
+    void loadVolumeFromStorage();
+    void scheduleVolumeSave();
     void initializeOutputDevice();
     void deinitializeOutputDeviceNoLock();
     void deinitializeOutputDevice();
@@ -565,6 +567,7 @@ class ProxyAudioDevice {
     // Bumped on every entry to setupTargetOutputDevice so any pending retry
     // block from a prior failed setup will see a stale generation and bail out.
     std::atomic<int> targetDeviceSearchGeneration{0};
+    std::atomic<int> volumeSaveGeneration{0};
     
     UInt32 gPlugIn_RefCount = 0;
     AudioServerPlugInHostRef gPlugIn_Host = NULL;

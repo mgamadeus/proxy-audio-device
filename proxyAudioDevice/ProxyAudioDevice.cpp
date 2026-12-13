@@ -615,6 +615,7 @@ OSStatus ProxyAudioDevice::Initialize(AudioServerPlugInDriverRef inDriver, Audio
     outputDeviceBufferFrameSize = retrieveOutputDeviceBufferFrameSizeFromStorage();
     outputDeviceActiveCondition = retrieveOutputDeviceActiveConditionFromStorage();
     outputDeviceHideWhenUnavailable = retrieveOutputDeviceHideWhenUnavailableFromStorage();
+    loadVolumeFromStorage();
 
     //    calculate the host ticks per frame
     struct mach_timebase_info theTimeBaseInfo;
@@ -4599,6 +4600,9 @@ OSStatus ProxyAudioDevice::SetControlPropertyData(AudioServerPlugInDriverRef inD
                             }
                         }
                     }
+                    if (*outNumberPropertiesChanged > 0) {
+                        scheduleVolumeSave();
+                    }
                     break;
 
                 case kAudioLevelControlPropertyDecibelValue:
@@ -4644,6 +4648,9 @@ OSStatus ProxyAudioDevice::SetControlPropertyData(AudioServerPlugInDriverRef inD
                             }
                         }
                     }
+                    if (*outNumberPropertiesChanged > 0) {
+                        scheduleVolumeSave();
+                    }
                     break;
 
                 default:
@@ -4669,6 +4676,9 @@ OSStatus ProxyAudioDevice::SetControlPropertyData(AudioServerPlugInDriverRef inD
                             outChangedAddresses[0].mScope = kAudioObjectPropertyScopeGlobal;
                             outChangedAddresses[0].mElement = kAudioObjectPropertyElementMaster;
                         }
+                    }
+                    if (*outNumberPropertiesChanged > 0) {
+                        scheduleVolumeSave();
                     }
                     break;
 
@@ -4946,12 +4956,17 @@ void ProxyAudioDevice::setupTargetOutputDevice(bool forceReconnect) {
 
     // Cancel any pending retry from a previous failed setup. Anything
     // scheduled before this call will see a different generation and skip.
+    //
+    // The search and the switch happen under one lock. Searching first and
+    // locking afterwards let a stale "not found" from an older call tear down
+    // a device that a newer call had just set up, with its retry already
+    // cancelled -- silence until the next device list change.
+    CAMutex::Locker locker(outputDeviceMutex);
     int generation = ++targetDeviceSearchGeneration;
 
     AudioDevice newOutputDevice = findTargetOutputAudioDevice();
 
     DebugMsg("ProxyAudio: setupTargetOutputDevice newOutputDevice: %d", newOutputDevice.id);
-    CAMutex::Locker locker(outputDeviceMutex);
     
     if (!forceReconnect && outputDevice.isValid() && outputDevice.id == newOutputDevice.id
         && outputDevice.bufferFrameSize == outputDeviceBufferFrameSize) {
@@ -5024,7 +5039,16 @@ void ProxyAudioDevice::initializeOutputDevice() {
                        // deadlocks!
                        DebugMsg("ProxyAudio: initializeOutputDevice running in separate thread");
                        if (!outputDeviceUID) {
-                           outputDeviceUID = copyDefaultProxyOutputDeviceUID();
+                           CFStringRef chosenUID = copyDefaultProxyOutputDeviceUID();
+                           {
+                               CAMutex::Locker stateLocker(stateMutex);
+                               outputDeviceUID = chosenUID;
+                           }
+                           // Remember the choice. Otherwise it is made again on every
+                           // start and can land on a different device each time.
+                           if (chosenUID && gPlugIn_Host) {
+                               gPlugIn_Host->WriteToStorage(gPlugIn_Host, CFSTR("outputDeviceUID"), chosenUID);
+                           }
                        }
                        
                        setupTargetOutputDevice();
@@ -5174,7 +5198,11 @@ OSStatus ProxyAudioDevice::StartIO(AudioServerPlugInDriverRef inDriver,
         resetInputData();
     }
 
-    ExecuteInAudioOutputThread(^ () { updateOutputDeviceStartedState(); });
+    ExecuteInAudioOutputThread(^ () {
+        // The device listeners change outputDevice on other threads.
+        CAMutex::Locker outputMutexLocker(outputDeviceMutex);
+        updateOutputDeviceStartedState();
+    });
     
     DebugMsg("ProxyAudio: StartIO finished");
     
@@ -5230,7 +5258,11 @@ OSStatus ProxyAudioDevice::StopIO(AudioServerPlugInDriverRef inDriver,
         inputFinalFrameTime = lastInputFrameTime + lastInputBufferFrameSize;
     }
 
-    ExecuteInAudioOutputThread(^ () { updateOutputDeviceStartedState(); });
+    ExecuteInAudioOutputThread(^ () {
+        // The device listeners change outputDevice on other threads.
+        CAMutex::Locker outputMutexLocker(outputDeviceMutex);
+        updateOutputDeviceStartedState();
+    });
     
     DebugMsg("ProxyAudio: StopIO finished");
 
@@ -5963,6 +5995,68 @@ void ProxyAudioDevice::setDeviceName(CFStringRef newName) {
         AudioObjectPropertyAddress theAddress = {
             kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster};
         gPlugIn_Host->PropertiesChanged(gPlugIn_Host, kObjectID_Device, 1, &theAddress);
+    });
+}
+
+// The host does not keep control values for a plug-in device, so without this the
+// volume comes back at its compiled-in start value whenever coreaudiod restarts.
+void ProxyAudioDevice::loadVolumeFromStorage() {
+    if (!gPlugIn_Host) {
+        return;
+    }
+
+    struct { CFStringRef key; Float32 *value; } volumes[] = {
+        {CFSTR("outputVolumeLeft"), &gVolume_Output_L_Value},
+        {CFSTR("outputVolumeRight"), &gVolume_Output_R_Value},
+    };
+
+    for (auto &volume : volumes) {
+        CFPropertyListSmartRef data;
+        gPlugIn_Host->CopyFromStorage(gPlugIn_Host, volume.key, &data);
+        Float32 stored = 0.0;
+
+        if (data != NULL && CFGetTypeID(data) == CFNumberGetTypeID()
+            && CFNumberGetValue(CFNumberRef(CFPropertyListRef(data)), kCFNumberFloat32Type, &stored)
+            && stored >= 0.0 && stored <= 1.0) {
+            *volume.value = stored;
+        }
+    }
+
+    CFPropertyListSmartRef muteData;
+    gPlugIn_Host->CopyFromStorage(gPlugIn_Host, CFSTR("outputMute"), &muteData);
+
+    if (muteData != NULL && CFGetTypeID(muteData) == CFBooleanGetTypeID()) {
+        gMute_Output_Mute = CFBooleanGetValue(CFBooleanRef(CFPropertyListRef(muteData)));
+    }
+}
+
+// Called from the property setters, possibly many times a second while a slider is
+// dragged. Only the last change within half a second is written, off the caller's thread
+// and outside stateMutex.
+void ProxyAudioDevice::scheduleVolumeSave() {
+    int generation = ++volumeSaveGeneration;
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), AudioOutputDispatchQueue(), ^() {
+        if (generation != volumeSaveGeneration.load() || !gPlugIn_Host) {
+            return;
+        }
+
+        Float32 left, right;
+        bool mute;
+        {
+            CAMutex::Locker locker(stateMutex);
+            left = gVolume_Output_L_Value;
+            right = gVolume_Output_R_Value;
+            mute = gMute_Output_Mute;
+        }
+
+        CFNumberRef leftRef = CFNumberCreate(NULL, kCFNumberFloat32Type, &left);
+        CFNumberRef rightRef = CFNumberCreate(NULL, kCFNumberFloat32Type, &right);
+        gPlugIn_Host->WriteToStorage(gPlugIn_Host, CFSTR("outputVolumeLeft"), leftRef);
+        gPlugIn_Host->WriteToStorage(gPlugIn_Host, CFSTR("outputVolumeRight"), rightRef);
+        gPlugIn_Host->WriteToStorage(gPlugIn_Host, CFSTR("outputMute"), mute ? kCFBooleanTrue : kCFBooleanFalse);
+        CFRelease(leftRef);
+        CFRelease(rightRef);
     });
 }
 

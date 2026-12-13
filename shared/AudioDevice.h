@@ -26,6 +26,7 @@ class AudioDevice {
                                    AudioObjectPropertyElement element);
     void setBufferFrameSize(UInt32 bufferFrameSize);
     void setupIOProc(AudioDeviceIOProc inProc, void *clientData);
+    void disableInputStreamsForIOProc();
     void destroyIOProc();
     void start();
     void stop();
