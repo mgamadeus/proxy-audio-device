@@ -24,6 +24,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>14.4</string>
     <key>LSUIElement</key><true/>
+    <key>NSAudioCaptureUsageDescription</key><string>Pegel sendet den Ton des Mac an AirPlay-Lautsprecher.</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
