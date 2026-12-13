@@ -36,6 +36,9 @@ restart_audio
 echo "Installed: $target"
 
 if [ "${1:-}" = "--verify" ] && [ -n "$user" ]; then
+    # Pegel puts the last level back by itself after a restart, which would hide a driver that forgot it.
+    pegel_was_running=0
+    if pgrep -x Pegel >/dev/null; then pegel_was_running=1; pkill -x Pegel; fi
     echo "Volume before install: ${before:-unknown}, after first restart: $(volume)"
     as_user osascript -e 'set volume output volume 23'
     sleep 2
@@ -47,4 +50,7 @@ if [ "${1:-}" = "--verify" ] && [ -n "$user" ]; then
         ''|*[!0-9]*) ;;
         *) as_user osascript -e "set volume output volume $before"; echo "Volume set back to $before" ;;
     esac
+    if [ "$pegel_was_running" = 1 ] && [ -d "$root/Pegel/build/Pegel.app" ]; then
+        as_user open "$root/Pegel/build/Pegel.app" || echo "Start Pegel again by hand."
+    fi
 fi
