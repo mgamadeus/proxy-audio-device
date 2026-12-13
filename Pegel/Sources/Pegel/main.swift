@@ -85,8 +85,15 @@ if let index = CommandLine.arguments.firstIndex(of: "--airplay-test") {
         print("state:", states.map { "\($0.key)=\($0.value.phase) vol \($0.value.volume) \($0.value.message ?? "")" }.sorted().joined(separator: "; "))
     }
     guard engine.isAvailable else { print("cliairplay not found"); exit(1) }
-    let chosen = names.compactMap { name in browser.receivers.first { $0.name == name } }
-    guard chosen.count == names.count, !chosen.isEmpty else { print("receiver not found"); exit(1) }
+    var chosen = names.compactMap { name in browser.receivers.first { $0.name == name } }
+    guard chosen.count == names.count else { print("receiver not found"); exit(1) }
+    // --manual <name>@<ip>:<port>: a receiver that is not looked up with Bonjour.
+    for manual in values("--manual") {
+        let parts = manual.split(whereSeparator: { $0 == "@" || $0 == ":" }).map(String.init)
+        guard parts.count == 3, let port = Int(parts[2]) else { print("bad --manual"); exit(1) }
+        chosen.append(AirPlayReceiver(id: parts[0], name: parts[0], address: parts[1], port: port, txt: [:]))
+    }
+    guard !chosen.isEmpty else { print("no receiver given"); exit(1) }
     // --stagger <seconds>: add the receivers one after the other.
     let stagger = Double(values("--stagger").first ?? "") ?? 0
     for (position, receiver) in chosen.enumerated() {

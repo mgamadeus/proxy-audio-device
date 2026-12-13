@@ -175,15 +175,20 @@ enum AudioSystem {
 
     typealias Listener = (object: AudioObjectID, address: AudioObjectPropertyAddress, block: AudioObjectPropertyListenerBlock)
 
+    /// Not the main queue: that one stands still while a menu is open. Handlers hop to the main
+    /// thread themselves (`onMainRunLoop`).
+    private static let listenerQueue = DispatchQueue(label: "net.gerdan.Pegel.listeners")
+
+    /// `handler` runs on a background queue.
     static func listen(_ object: AudioObjectID, _ address: AudioObjectPropertyAddress, _ handler: @escaping () -> Void) -> Listener {
         var address = address
         let block: AudioObjectPropertyListenerBlock = { _, _ in handler() }
-        AudioObjectAddPropertyListenerBlock(object, &address, DispatchQueue.main, block)
+        AudioObjectAddPropertyListenerBlock(object, &address, listenerQueue, block)
         return (object, address, block)
     }
 
     static func remove(_ listener: Listener) {
         var address = listener.address
-        AudioObjectRemovePropertyListenerBlock(listener.object, &address, DispatchQueue.main, listener.block)
+        AudioObjectRemovePropertyListenerBlock(listener.object, &address, listenerQueue, listener.block)
     }
 }

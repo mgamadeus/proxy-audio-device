@@ -3,6 +3,15 @@ import CoreAudio
 import Foundation
 import ServiceManagement
 
+/// Runs `block` on the main thread, also while a menu is open. (Work sent to the main queue or
+/// to the main actor waits until the menu has closed.)
+func onMainRunLoop(_ block: @escaping @MainActor () -> Void) {
+    RunLoop.main.perform(inModes: [.common]) {
+        MainActor.assumeIsolated(block)
+    }
+    CFRunLoopWakeUp(CFRunLoopGetMain())
+}
+
 func L(_ de: String, _ en: String) -> String {
     (Locale.preferredLanguages.first ?? "en").hasPrefix("de") ? de : en
 }
@@ -63,11 +72,11 @@ final class AudioModel: ObservableObject {
                          kAudioHardwarePropertyDefaultOutputDevice,
                          kAudioHardwarePropertyDefaultInputDevice] {
             systemListeners.append(AudioSystem.listen(AudioSystem.system, AudioSystem.address(selector)) { [weak self] in
-                Task { @MainActor in self?.refresh() }
+                onMainRunLoop { self?.refresh() }
             })
         }
         systemListeners.append(AudioSystem.listen(AudioSystem.system, AudioSystem.address(kAudioHardwarePropertyServiceRestarted)) { [weak self] in
-            Task { @MainActor in self?.audioServiceRestarted() }
+            onMainRunLoop { self?.audioServiceRestarted() }
         })
         airPlayNames = defaults.stringArray(forKey: airPlayNamesKey) ?? []
         airPlayViaSystem = defaults.bool(forKey: airPlayViaSystemKey)
@@ -77,8 +86,8 @@ final class AudioModel: ObservableObject {
         engine.onChange = { [weak self] states in
             MainActor.assumeIsolated { self?.engineChanged(states) }
         }
-        systemListeners.append(AudioSystem.listen(AudioSystem.system, AudioSystem.address(kAudioHardwarePropertyDefaultOutputDevice)) { [weak self] in
-            self?.engine.restartSource()
+        systemListeners.append(AudioSystem.listen(AudioSystem.system, AudioSystem.address(kAudioHardwarePropertyDefaultOutputDevice)) { [engine] in
+            engine.restartSource()
         })
         // For checks and screenshots: send a PCM file (s16le, 44.1 kHz, stereo) instead of the system audio.
         if let path = ProcessInfo.processInfo.environment["PEGEL_AIRPLAY_FILE"],
@@ -99,7 +108,7 @@ final class AudioModel: ObservableObject {
         // The driver connects to its target about a second after loading.
         for delay in [0.3, 1.5, 3.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                Task { @MainActor in
+                onMainRunLoop {
                     guard let self else { return }
                     self.refresh()
                     self.restoreProxyVolume()
@@ -150,7 +159,7 @@ final class AudioModel: ObservableObject {
             levelListeners.forEach(AudioSystem.remove)
             levelListeners = AudioSystem.levelAddresses().map { address in
                 AudioSystem.listen(defaultOutput, address) { [weak self] in
-                    Task { @MainActor in self?.refreshLevel() }
+                    onMainRunLoop { self?.refreshLevel() }
                 }
             }
         }
@@ -393,7 +402,7 @@ final class AudioModel: ObservableObject {
     /// A receiver that does not connect leaves the output where it was; drop the mark then.
     private func scheduleAirPlayCheck() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 21) { [weak self] in
-            Task { @MainActor in self?.refresh() }
+            onMainRunLoop { self?.refresh() }
         }
     }
 
@@ -402,7 +411,7 @@ final class AudioModel: ObservableObject {
         // The default device and the proxy target change asynchronously.
         for delay in [0.25, 1.0, 3.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                Task { @MainActor in self?.refresh() }
+                onMainRunLoop { self?.refresh() }
             }
         }
     }

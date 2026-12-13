@@ -178,8 +178,11 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
             return
         }
         if model.receivers.isEmpty {
-            let item = NSMenuItem(title: L("Keine AirPlay-Geräte gefunden", "No AirPlay devices found"), action: nil, keyEquivalent: "")
-            item.isEnabled = false
+            // Most likely macOS has not (yet) allowed this app to look around the local network.
+            let item = NSMenuItem(title: L("Keine AirPlay-Geräte gefunden", "No AirPlay devices found"),
+                                  action: #selector(openLocalNetworkSettings), keyEquivalent: "")
+            item.target = self
+            item.subtitle = L("Freigabe „Lokales Netzwerk“ prüfen …", "Check “Local Network” access…")
             menu.addItem(item)
         }
         var shown: Set<String> = []
@@ -306,6 +309,12 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
 
     @objc private func refreshAirPlay() {
         model.refreshAirPlay()
+    }
+
+    @objc private func openLocalNetworkSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_LocalNetwork") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     @objc private func openSoundSettings() {

@@ -71,7 +71,7 @@ final class AirPlayEngine {
         var message: String?
     }
 
-    /// Called on the main queue with the state of every receiver that is in use or has failed.
+    /// Called on the main thread with the state of every receiver that is in use or has failed.
     var onChange: (([String: Status]) -> Void)?
     var makeSource: () -> AirPlaySource = { SystemAudioSource() }
     var verbose = false
@@ -268,10 +268,13 @@ final class AirPlayEngine {
     private func handle(_ event: AirPlaySender.Event, for entry: Entry) {
         switch event {
         case .connected:
-            entry.wantsAudio = true
             // Only now: the capture silences the Mac's own output, which must not happen for a
             // receiver that never answers.
             startSourceIfNeeded()
+            // Starting the capture takes a moment. Catch up first, so that this receiver joins
+            // at the present and has the whole delay left for its start.
+            fillSilence()
+            entry.wantsAudio = true
         case .audioBuffered:
             guard let originMs, let firstFrame = entry.firstFrame else { return }
             let target = (originMs + Double(firstFrame) / 44.1 + delayMs).rounded()
@@ -289,6 +292,9 @@ final class AirPlayEngine {
             entry.phase = .playing
             entry.message = nil
             publish()
+            queue.asyncAfter(deadline: .now() + 60) { [weak entry] in
+                if let entry, entry.phase == .playing { entry.retries = 0 }
+            }
         case .reanchored(let shifted):
             log("\(entry.receiver.name): timeline moved by \(shifted) frames")
             // Each sender pads on its own, so a group is out of step afterwards.
@@ -301,11 +307,12 @@ final class AirPlayEngine {
             log("\(entry.receiver.name): sender ended, code \(code ?? "-") \(detail ?? "")")
             guard let code else { return }
             let final = ["auth_required", "auth_failed", "pairing_refused", "receiver_closed"].contains(code)
-            if !final, entry.retries < 2 {
+            if !final, entry.retries < 3 {
                 entry.retries += 1
                 entry.phase = .connecting
                 publish()
-                queue.asyncAfter(deadline: .now() + 2) { [weak self] in
+                // After sleep the network needs a while; wait longer each time.
+                queue.asyncAfter(deadline: .now() + [2.0, 5.0, 10.0][entry.retries - 1]) { [weak self] in
                     guard let self, self.entries[entry.receiver.id] === entry, entry.sender == nil else { return }
                     self.launch(entry)
                 }
@@ -496,7 +503,7 @@ final class AirPlayEngine {
         for (id, entry) in entries {
             snapshot[id] = Status(phase: entry.phase, volume: entry.volume, message: entry.message)
         }
-        DispatchQueue.main.async { [onChange] in onChange?(snapshot) }
+        onMainRunLoop { [onChange] in onChange?(snapshot) }
     }
 
     private func log(_ text: String) {
