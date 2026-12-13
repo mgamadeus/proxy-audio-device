@@ -85,6 +85,10 @@ if let index = CommandLine.arguments.firstIndex(of: "--airplay-test") {
     engine.onChange = { states in
         print("state:", states.map { "\($0.key)=\($0.value.phase) vol \($0.value.volume) \($0.value.message ?? "")" }.sorted().joined(separator: "; "))
     }
+    engine.onCredentialsRejected = { id in
+        print("keys of \(id) rejected, removed")
+        AirPlayCredentials.remove(id)
+    }
     guard engine.isAvailable, let binary = engine.senderBinary else { print("cliairplay not found"); exit(1) }
     var chosen = names.compactMap { name in browser.receivers.first { $0.name == name } }
     guard chosen.count == names.count else { print("receiver not found"); exit(1) }

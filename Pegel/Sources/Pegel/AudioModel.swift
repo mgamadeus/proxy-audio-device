@@ -90,6 +90,8 @@ final class AudioModel: ObservableObject {
         engine.onChange = { [weak self] states in
             MainActor.assumeIsolated { self?.engineChanged(states) }
         }
+        // Forget keys the receiver turns down, so that choosing it again starts a new pairing.
+        engine.onCredentialsRejected = { AirPlayCredentials.remove($0) }
         systemListeners.append(AudioSystem.listen(AudioSystem.system, AudioSystem.address(kAudioHardwarePropertyDefaultOutputDevice)) { [engine] in
             engine.restartSource()
         })

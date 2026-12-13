@@ -140,6 +140,8 @@ final class AirPlayEngine {
         logHandle?.seekToEndOfFile()
     }
 
+    /// Called on the main thread when a receiver turns down the keys of an earlier pairing.
+    var onCredentialsRejected: ((String) -> Void)?
     var isAvailable: Bool { binary != nil }
     var senderBinary: URL? { binary }
 
@@ -341,6 +343,11 @@ final class AirPlayEngine {
                     self.launch(entry)
                 }
             } else {
+                if entry.credentials != nil, ["auth_required", "auth_failed"].contains(code) {
+                    // The receiver no longer knows the keys (reset, or paired anew elsewhere).
+                    let id = entry.receiver.id
+                    onMainRunLoop { [weak self] in self?.onCredentialsRejected?(id) }
+                }
                 fail(entry, AirPlayEngine.describe(code))
             }
         }
