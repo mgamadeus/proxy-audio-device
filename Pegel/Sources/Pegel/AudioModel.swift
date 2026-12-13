@@ -271,6 +271,11 @@ final class AudioModel: ObservableObject {
                         credentials: receiver.needsPairing ? AirPlayCredentials.load(receiver.id) : nil)
     }
 
+    /// The menu opens with an empty list: look again (the permission may have come meanwhile).
+    func searchReceiversAgainIfNone() {
+        if !airPlayViaSystem { browser.restartIfEmpty() }
+    }
+
     /// The receiver wants a pairing that has not been done yet.
     func needsPairingFirst(_ receiver: AirPlayReceiver) -> Bool {
         receiver.needsPairing && AirPlayCredentials.load(receiver.id) == nil

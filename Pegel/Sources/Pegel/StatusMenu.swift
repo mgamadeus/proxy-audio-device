@@ -98,6 +98,7 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
     // MARK: Menu
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        model.searchReceiversAgainIfNone()
         model.refresh()
         rebuild()
         updateLevel()

@@ -94,7 +94,8 @@ final class AirPlayBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDeleg
     /// Only for checks: this Mac's own AirPlay receiver is normally left out.
     var includesThisMac = false
 
-    private let browser = NetServiceBrowser()
+    private var browser = NetServiceBrowser()
+    private var lastStart = Date.distantPast
     private var services: [NetService] = []
     private var resolved: [ObjectIdentifier: AirPlayReceiver] = [:]
     private var running = false
@@ -102,8 +103,18 @@ final class AirPlayBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDeleg
     func start() {
         guard !running else { return }
         running = true
+        lastStart = Date()
+        browser = NetServiceBrowser()
         browser.delegate = self
         browser.searchForServices(ofType: "_airplay._tcp.", inDomain: "local.")
+    }
+
+    /// Nothing found: search afresh. A search begun without the Local Network permission stays
+    /// empty, also after the permission has been given.
+    func restartIfEmpty() {
+        guard receivers.isEmpty, Date().timeIntervalSince(lastStart) > 5 else { return }
+        stop()
+        start()
     }
 
     func stop() {
