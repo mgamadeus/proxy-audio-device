@@ -47,7 +47,8 @@ menu: any number at once, in step, each with its own level.
   two seconds of the system's AirPlay, but there is no compensation: video runs ahead of the sound by
   that much.
 - **Silence:** the capture delivers nothing while no program plays, so the engine fills the timeline
-  with silence itself.
+  with silence itself. It holds back when it was Pegel that stood still for a moment: then the
+  captured audio is only waiting to be taken, and it fits into the 500 ms of lead.
 - **The Mac's own output** is silent while a speaker is connected (the tap mutes it). The volume keys
   and the slider at the top then move all speakers together, relative to where the Mac's level was;
   that level is put back when sending ends. Choosing a local output ends sending.
@@ -94,6 +95,9 @@ Checked on 2026-12-13 (macOS 27.2.1), by what the protocol shows, not by ear:
 | Three stand-in senders joining at different times | audio and start times match to the sample |
 | Two stand-in senders, one handling its start 0.7 s late | the late one reports its shift, afterwards all 320,519 overlapping samples are identical |
 | Both speakers for seven minutes (silence) | no disconnect; the HomePod started 0.77 s late once (before the correction above existed) |
+| Both speakers for twenty minutes (silence) | no disconnect, no shift while playing |
+| Pegel itself halted for 0.15 s and 0.4 s while sending to both speakers | the short halt goes unnoticed; after the long one each sender reports one shift (0.36 s), corrected, no further shift |
+| Pegel halted with stand-in senders (0.3 s, 0.12 s) | no silence put into the audio, both streams identical |
 | Both speakers, each sender process halted once for about a second | one shift reported per halt (1.12 s, 0.72 s), corrected, no further shift |
 | Pairing against a stand-in | wrong code, giving up, right code, sending with the stored keys, forgetting them |
 | Capture inside the app with a stand-in sender | tone arrives unbroken at its original level, pauses are filled |

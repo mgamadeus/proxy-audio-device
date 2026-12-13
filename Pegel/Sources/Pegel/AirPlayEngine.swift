@@ -126,6 +126,10 @@ final class AirPlayEngine {
     /// Keeps the timeline moving while the source is quiet: a capture of the system audio
     /// delivers nothing at all while no program plays.
     private var filler: DispatchSourceTimer?
+    private var lastFillerMs = 0.0
+    private var fillerSkips = 0
+    private let waitingLock = NSLock()
+    private var waitingChunks = 0
     private var activity: NSObjectProtocol?
 
     init() {
@@ -226,12 +230,7 @@ final class AirPlayEngine {
             let source = makeSource()
             let generation = sourceGeneration
             do {
-                try source.start { [weak self] data, arrival in
-                    self?.queue.async {
-                        guard let self, self.sourceGeneration == generation else { return }
-                        self.ingest(data, arrivalMs: arrival)
-                    }
-                }
+                try source.start { [weak self] data, arrival in self?.receive(data, arrival, generation) }
                 self.source = source
                 log("source restarted")
             } catch {
@@ -287,10 +286,12 @@ final class AirPlayEngine {
         case .connected:
             // Only now: the capture silences the Mac's own output, which must not happen for a
             // receiver that never answers.
+            let wasRunning = source != nil
             startSourceIfNeeded()
             // Starting the capture takes a moment. Catch up first, so that this receiver joins
-            // at the present and has the whole delay left for its start.
-            fillSilence()
+            // at the present and has the whole delay left for its start. Not while audio is
+            // flowing: there it would put a few milliseconds of silence into what others play.
+            if !wasRunning { fillSilence(force: true) }
             entry.wantsAudio = true
         case .audioBuffered:
             guard let originMs, let firstFrame = entry.firstFrame else { return }
@@ -406,12 +407,7 @@ final class AirPlayEngine {
         earliestLateMs = .greatestFiniteMagnitude
         driftWindowStart = AirPlayEngine.nowMs()
         do {
-            try source.start { [weak self] data, arrival in
-                self?.queue.async {
-                    guard let self, self.sourceGeneration == generation else { return }
-                    self.ingest(data, arrivalMs: arrival)
-                }
-            }
+            try source.start { [weak self] data, arrival in self?.receive(data, arrival, generation) }
             self.source = source
             log("source started")
         } catch {
@@ -469,12 +465,46 @@ final class AirPlayEngine {
         filler = nil
     }
 
+    /// From the source's thread: hand a chunk to the engine queue.
+    private func receive(_ data: Data, _ arrivalMs: Double, _ generation: Int) {
+        waitingLock.lock()
+        waitingChunks += 1
+        waitingLock.unlock()
+        queue.async { [self] in
+            waitingLock.lock()
+            waitingChunks -= 1
+            waitingLock.unlock()
+            guard sourceGeneration == generation else { return }
+            ingest(data, arrivalMs: arrivalMs)
+        }
+    }
+
     /// When the source has delivered nothing for a moment, continue with silence, a little behind
     /// real time so that audio that is merely late still fits in.
-    private func fillSilence() {
+    private func fillSilence(force: Bool = false) {
         guard let originMs else { return }
-        let behind = AirPlayEngine.nowMs() - (originMs + Double(frames) / 44.1)
-        guard behind > 30 else { return }
+        let now = AirPlayEngine.nowMs()
+        let sinceLast = now - lastFillerMs
+        lastFillerMs = now
+        let behind = now - (originMs + Double(frames) / 44.1)
+        if !force {
+            guard behind > 30 else {
+                fillerSkips = 0
+                return
+            }
+            // Not when it was this process that stood still: then the source's audio is merely
+            // waiting to be taken, and silence on top of it would have to be cut out again.
+            // The source gets a few ticks to catch up before the gap is filled after all.
+            waitingLock.lock()
+            let waiting = waitingChunks
+            waitingLock.unlock()
+            if waiting > 0 || sinceLast >= 25 {
+                fillerSkips += 1
+                guard fillerSkips > 3 else { return }
+            }
+        }
+        fillerSkips = 0
+        guard behind > 12 else { return }
         distribute(Data(count: Int((behind - 12) * 44.1) * 4))
     }
 
