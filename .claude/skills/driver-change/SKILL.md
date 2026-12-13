@@ -56,12 +56,12 @@ The earlier corrections changed nothing measurable in load; do not promise a gai
 
 ## Upstream
 
-    git fetch origin
-    git fetch origin pull/<n>/head:pr-<n>      # a pull request
+    git fetch upstream
+    git fetch upstream pull/<n>/head:pr-<n>    # a pull request
     git merge pr-<n>                           # on mg/fixes
 
 Known conflict spots are in `docs/driver.md`. PR #80 is not to be merged whole. Do not open pull requests
-upstream and do not push without the owner asking.
+upstream and do not push without the owner asking (`origin` is the owner's fork, `upstream` the original).
 
 ## Afterwards
 

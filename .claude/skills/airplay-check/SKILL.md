@@ -58,16 +58,18 @@ Signal only processes of your own run.
 ## 4. The capture, in the signed app
 
 The bundle has the System Audio Recording permission, the bare binary does not. A stand-in takes the audio.
-The bundle is the one the owner's Pegel runs from: to check changed capture code it has to be rebuilt
-(`make-app.sh`), so do this only with code that may go into use (skill `pegel-build-run`).
+`make-app.sh` builds a bundle for this next to the installed app (same ID and signature, so the same
+permission); remove it afterwards.
 
+    (cd Pegel && ./make-app.sh)
     mkdir -p /tmp/pegel-cap; ip=<an unused address in the Mac's subnet>
-    osascript -e 'output volume of (get volume settings)'        # know the level before a tone plays
+    osascript -e 'get volume settings'                           # know level and mute before a tone plays
     open -n $P/build/Pegel.app --env PEGEL_CLIAIRPLAY=$P/tests/standin_sender.py --env STANDIN_DIR=/tmp/pegel-cap \
         --stdout /tmp/pegel-cap/pegel.log --stderr /tmp/pegel-cap/pegel.log \
         --args --airplay-test 9 --manual "StandIn@$ip:7000" --volume 10
     sleep 5; afplay /tmp/pegel-audio/tone.wav
     until ! pgrep -f "Pegel.app/Contents/MacOS/Pegel --airplay-test" >/dev/null; do sleep 1; done
+    rm -rf Pegel/build/Pegel.app
 
 `/tmp/pegel-cap/<ip>.raw` must then hold four seconds of 440 Hz (s16le stereo 44.1 kHz) with silence around
 it and no jump between neighbouring samples above about 70; analyse it with a few lines of Python. No audio

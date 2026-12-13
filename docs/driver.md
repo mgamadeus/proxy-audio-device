@@ -52,7 +52,7 @@ Implementations: `tools/padctl.cpp` (C++), `Pegel/Sources/Pegel/ProxyControl.swi
 
 ## What this fork carries on top of upstream
 
-Upstream is `briankendall/proxy-audio-device`, `master` at `d3d8c8c` (2026-10-18, version 1.1.0.1).
+Upstream is `briankendall/proxy-audio-device` (remote `upstream`), `master` at `d3d8c8c` (2026-10-18, version 1.1.0.1).
 
 | Commit | What |
 |---|---|
@@ -229,6 +229,6 @@ Load before/after: no measurable difference (`coreaudiod` 1.5 → 1.1 %, `usbaud
 
 ## Taking in upstream
 
-`origin` is upstream. `git fetch origin`, then merge `origin/master` into `mg/fixes` or fetch a pull request
-with `git fetch origin pull/<n>/head:pr-<n>` and merge that. Run both test scripts and `./build-local.sh`
+The remote `upstream` is the original. `git fetch upstream`, then merge `upstream/master` into `mg/fixes` or
+fetch a pull request with `git fetch upstream pull/<n>/head:pr-<n>` and merge that. Run both test scripts and `./build-local.sh`
 afterwards, and install only with the owner. Nothing of this fork has been offered upstream.

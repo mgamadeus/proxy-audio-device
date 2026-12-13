@@ -85,8 +85,10 @@ started.
 
 **The capture, in the signed app.** The app bundle has the permission for System Audio Recording; a
 stand-in takes the audio, so no speaker is needed and the app's missing or present network permission does
-not matter.
+not matter. `make-app.sh` builds the bundle for this next to the installed app; remove it afterwards
+(`rm -rf Pegel/build/Pegel.app`). To check the installed app instead, put `/Applications/Pegel.app` there.
 
+    (cd Pegel && ./make-app.sh)
     mkdir -p /tmp/pegel-cap
     open -n $P/build/Pegel.app --env PEGEL_CLIAIRPLAY=$P/tests/standin_sender.py --env STANDIN_DIR=/tmp/pegel-cap \
         --stdout /tmp/pegel-cap/pegel.log --stderr /tmp/pegel-cap/pegel.log \
@@ -105,7 +107,8 @@ back and read `build/padctl status` and the level afterwards.
 ## Rules for anything that touches the owner's Mac or home
 
 - **Level first.** Before any tone and before switching the output to a path without attenuation: read the
-  output level (`osascript -e 'output volume of (get volume settings)'`), and keep test tones at −30 dBFS.
+  output level and mute (`osascript -e 'get volume settings'`), and keep test tones at −30 dBFS. A muted
+  output stays muted: the owner mutes on purpose.
   After a restart of the audio service read the level again before anything plays.
 - **Real speakers:** silence wherever the question allows it. Audible tones only at a low level, a few
   seconds, a few times, and only on the speakers the owner named for tests (`CLAUDE.local.md`). Never on

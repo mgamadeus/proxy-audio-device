@@ -30,8 +30,9 @@ If the file is missing, this is another machine: ask the owner before touching a
   commit what you changed, in English, saying what changed and how it was checked. Keep unrelated changes
   out. Do not amend or rewrite existing history. Existing commits end with a `Co-Authored-By:` line for the
   model that wrote them; keep doing what your harness asks for there.
-- **Do not push and do not create a remote.** `origin` is upstream; there is no fork on GitHub yet and
-  whether there will be one is the owner's decision.
+- **Push only when the owner asks, never with force.** `origin` is the owner's public fork on GitHub,
+  `upstream` the original. What is pushed is public for good: check for personal data first (skill
+  `handover`). Do not open pull requests upstream unasked.
 - **Keep the documentation true** in the same commit as the change; see "Keeping this true" in
   docs/fork.md. A session that starts here has nothing but these files.
 
@@ -41,7 +42,7 @@ If the file is missing, this is another machine: ask the owner before touching a
 
 | Skill | For |
 |---|---|
-| `pegel-build-run` | building and signing Pegel, replacing the running app, a screenshot of the menu, reading its log |
+| `pegel-build-run` | building and signing Pegel, installing it into /Applications, start at login, a screenshot of the menu, reading its log |
 | `airplay-check` | checking the AirPlay path: stand-in tests, real speakers without sound, injected faults, the capture |
 | `driver-change` | changing the driver: build, regression tests, the install the owner runs, verifying and measuring |
 | `handover` | ending a piece of work: which page to update, what goes into `CLAUDE.local.md`, the commit |

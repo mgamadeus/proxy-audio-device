@@ -25,6 +25,7 @@ that part is in [airplay.md](airplay.md).
     Pegel/
       Package.swift            SwiftPM, one executable target, no dependencies
       make-app.sh              builds, assembles and signs build/Pegel.app
+      install-app.sh           make-app.sh, then installs /Applications/Pegel.app and starts it
       fetch-cliairplay.sh      downloads the pinned AirPlay sender into vendor/ (not in git)
       Sources/Pegel/
         main.swift             entry; the command line modes for checks (below)
@@ -57,7 +58,8 @@ that part is in [airplay.md](airplay.md).
 - **After a restart of the audio service** (`kAudioHardwarePropertyServiceRestarted`) the model holds back
   remembering for a moment and puts the proxy's level back if it came up at 0 or 100 %. The driver stores
   its level itself since `4b0fc22`; this stays as a second line.
-- **Start at login** is `SMAppService.mainApp`; it registers the app at the path it runs from.
+- **Start at login** is `SMAppService.mainApp`; it registers the app at the path it runs from, so it is
+  switched on from the installed bundle (see "Build, run, look at it").
 
 ### UserDefaults (`net.gerdan.Pegel`)
 
@@ -93,19 +95,26 @@ All commands on this page are run in `Pegel/`.
 
     swift build -c release --arch arm64       # the bare binary .build/out/Products/Release/Pegel, for the command line modes
     ./make-app.sh                 # build/Pegel.app, signed with the local Developer ID (ad hoc if there is none)
-    open build/Pegel.app
+    ./install-app.sh              # the same, then installed as /Applications/Pegel.app and started
+    ./install-app.sh --login-item # ... and registered to start at login
 
-**`make-app.sh` deletes and rebuilds `build/Pegel.app`, the very bundle the owner's Pegel runs from** and
-that starts at login. The running process goes on with the old code until it is started again, but there is
-no way to build a bundle "on the side": build the bundle only from a state that may go into use, and
-experiment with the bare binary. The bundle does not record the commit it was built from; note it in
-`CLAUDE.local.md` when you replace the app.
+- **The app in use is `/Applications/Pegel.app`.** Only `install-app.sh` touches it: it ends the running
+  Pegel, replaces the bundle, removes the one in `build/` (so only one `Pegel.app` exists on the Mac) and
+  starts the installed app. No `sudo` is needed.
+- `build/Pegel.app` from `make-app.sh` is a bundle for checks on the side. It has the same bundle ID and
+  signature, hence the same permissions. Remove it when done (`rm -rf build/Pegel.app`): two bundles with
+  one ID confuse `open -b` and Spotlight.
+- The bundle says what it was built from:
+  `defaults read /Applications/Pegel.app/Contents/Info PegelCommit` (a `+` marks uncommitted changes in
+  `Pegel/`); the build number is the count of commits.
+- **Start at login** belongs to the bundle's path: `/Applications/Pegel.app/Contents/MacOS/Pegel
+  --login-item on | off | status`, or the switch in the menu.
 
 **Replacing the running app** (it is the owner's daily tool, so check the state afterwards):
 
     pgrep -lf "Pegel.app/Contents/MacOS/cliairplay"      # any line: it is sending to a speaker right now
-    pid=$(pgrep -f "Pegel.app/Contents/MacOS/Pegel$"); kill "$pid"; sleep 1.5; open build/Pegel.app
-    osascript -e 'output volume of (get volume settings)'; ../build/padctl status
+    ./install-app.sh
+    osascript -e 'get volume settings'; ../build/padctl status
 
 Ending it while it sends stops the sound on the speakers; it puts the Mac's level back on the way out.
 
@@ -115,7 +124,7 @@ Never `pkill -f`, never a broad pattern: other sessions run on the same Mac.
 `PREVIEW_WINDOW <n>`; `screencapture -x -o -l <n> shot.png` takes exactly that window (the menu may be on
 another display, so a screen region is not reliable). Wait about a second after the line before capturing,
 else the picture is taken mid-fade. `--preview-receiver <name>` switches an AirPlay receiver on three
-seconds in. Started with `open -n build/Pegel.app --stdout <file> --args --preview 6` it is a second
+seconds in. Started with `open -n /Applications/Pegel.app --stdout <file> --args --preview 6` it is a second
 instance with a second menu bar item for those seconds. A preview instance leaves the levels alone, but it
 is a full instance otherwise: what is clicked or switched on in it happens.
 
@@ -128,7 +137,8 @@ The bare binary finds the sender as `vendor/cliairplay` in the current directory
 `PEGEL_CLIAIRPLAY`); started from elsewhere the menu says the sender program is missing. Keep logs and
 pictures out of the repository: a picture of the menu shows the names of the devices at home.
 
-**Command line modes:** `--system-sound list | press "<entry>"`, `--tap-capture <s> <file> [--mute]`,
+**Command line modes:** `--login-item on | off | status`, `--system-sound list | press "<entry>"`,
+`--tap-capture <s> <file> [--mute]`,
 `--airplay-test …` (all in `main.swift`, see [testing.md](testing.md)); `--preview …` (the app itself, in
 `StatusMenu.swift`); without any, the app.
 

@@ -16,18 +16,17 @@ State of 2026-12-13. Finished items are removed from the open lists; what they s
 | AirPlay | Pegel sends itself; switching through the system stays as an option | owner, 2026-12-13 |
 | AirPlay sender | `cliairplay`, after comparing five projects | agent, on the owner's order to pick the best and build it |
 | Upstream PR #80 | not merged as a whole | from the analysis |
+| A fork on GitHub | yes: created and `mg/fixes` pushed (public) | owner, 2026-12-13 |
+| Where the app runs from | `/Applications/Pegel.app`, installed by `Pegel/install-app.sh`, starting at login | owner, 2026-12-13 |
 
 ## The owner still has to decide
 
-1. **A fork on GitHub?** Until then nothing is pushed. If it becomes public: `net.gerdan.Pegel` is the
-   owner's domain in the bundle ID; the tracked files are meant to hold no names of people or devices at
-   home, no addresses and no identities. Check again before the first push (`git grep -i` for the names in
-   `CLAUDE.local.md`), and tell the owner that every commit carries their name and e-mail as author.
-2. **Pegel in `/Applications`?** It runs from `Pegel/build/Pegel.app`, and "start at login" points there.
-   Every `make-app.sh` replaces that bundle.
-3. **Retire upstream's settings app** once Pegel can set buffer size and device name.
-4. **Handing Pegel to someone else** would need notarisation, a version scheme and an answer to shipping a
-   GPL-3.0 helper in the bundle.
+1. **Retire upstream's settings app** once Pegel can set buffer size and device name.
+2. **Handing Pegel to someone else** would need notarisation (the bundle is signed with a Developer ID but
+   not notarised: it opens on the Mac that built it, another Mac's Gatekeeper refuses it), a download
+   (disk image or zip), a version scheme and an answer to shipping a GPL-3.0 helper in the bundle.
+3. **Offer the driver corrections upstream?** Nothing has been offered.
+4. **Which branch the fork shows first.** GitHub shows `master` (upstream's state); the work is on `mg/fixes`.
 
 ## Open: needs the owner's ears or hands
 
@@ -52,8 +51,8 @@ In the order that seems most useful.
    Open with the owner: menu entry or a sheet, which steps. The sender wants at least 250 ms of lead.
 4. **Say why a speaker is missing or failed** more precisely than one line under its name; an entry to
    forget a pairing.
-5. **An own app icon and menu bar symbol**; a version number that moves (`make-app.sh` writes 0.1.0 / 1) and
-   the commit the bundle was built from in its Info.plist, so the running app can be told apart.
+5. **An own app icon and menu bar symbol**; a version scheme (`make-app.sh` writes 0.1.0, the count of
+   commits as build number and the commit as `PegelCommit`).
 6. From the first concept, not started: level meter of the active microphone, shortcuts for favourite
    devices, sample rate, a hint when the target device is gone.
 7. Tighter sync (PTP) for two speakers in one room: needs a helper running as root. Only if the owner asks.

@@ -42,7 +42,8 @@ file names inside quoted logs (`git grep -i`). Screenshots that show device name
 
 In English: a subject that says what changed, a body that says why and how it was checked ("checked
 against a stand-in", "seen with a real sender halted for a second", "not verified: needs …"). One topic per
-commit. No amend, no rebase of existing commits, no push.
+commit. No amend, no rebase of existing commits. Push (`git push origin mg/fixes`) only when the owner
+asked for it; the fork is public, so the check above comes first.
 
 ## The state of the Mac
 

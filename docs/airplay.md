@@ -164,8 +164,8 @@ AirPlay receivers are not Core Audio devices until the system has selected one (
 - Failures: `notTrusted` (no Accessibility permission), `menuExtraMissing`, `menuDidNotOpen` (pressed twice
   in quick succession), `entryMissing`.
 
-      build/Pegel.app/Contents/MacOS/Pegel --system-sound list
-      build/Pegel.app/Contents/MacOS/Pegel --system-sound press "<entry name>"
+      /Applications/Pegel.app/Contents/MacOS/Pegel --system-sound list
+      /Applications/Pegel.app/Contents/MacOS/Pegel --system-sound press "<entry name>"
 
 ## Limits and what is not known
 

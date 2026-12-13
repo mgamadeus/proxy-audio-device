@@ -28,7 +28,7 @@ Read this page before any work, then the page for the part you touch.
     tools/padctl.cpp             command line configuration of the driver
     tools/install-local.sh       installs the built driver (root)
     build-local.sh               builds driver and settings app for this Mac
-    Pegel/                       the menu bar app (Swift package), its build script and its tests
+    Pegel/                       the menu bar app (Swift package), its build and install scripts and its tests
     docs/                        this documentation
     .claude/                     settings and skills for agent sessions in this folder
     CLAUDE.md                    what a session reads first
@@ -38,9 +38,9 @@ Read this page before any work, then the page for the part you touch.
 ## Branches and remotes
 
 - Work is on **`mg/fixes`**. `master` is upstream's. `pr-<n>` are upstream pull requests as fetched.
-- `origin` is upstream (`briankendall/proxy-audio-device`). **There is no fork on GitHub and nothing has been
-  pushed.** Whether to create one is the owner's decision (see roadmap); do not push, and do not create a
-  remote, without being asked.
+- `origin` is the owner's fork on GitHub (public, like every fork of a public repository), `upstream` is
+  `briankendall/proxy-audio-device`. `mg/fixes` tracks `origin/mg/fixes`. **Push when the owner asks**, never
+  with force; what is pushed is public for good. Nothing of this fork has been offered upstream.
 - Commits are small and say what changed and how it was checked, in English.
 
 ## The loop
@@ -48,10 +48,11 @@ Read this page before any work, then the page for the part you touch.
 1. Read the page for the part, and `CLAUDE.local.md` for the state of the Mac.
 2. Change the code. Build:
    - driver: `./build-local.sh`, then both scripts in `tests/`;
-   - Pegel: `cd Pegel && swift build -c release --arch arm64` while working, `./make-app.sh` for the bundle.
+   - Pegel: `cd Pegel && swift build -c release --arch arm64` while working, `./make-app.sh` for a bundle
+     to check, `./install-app.sh` to put it into use (`/Applications/Pegel.app`).
 3. Check with what can be read: `Pegel/tests/run-standin-tests.sh`, the recipes in testing.md, a screenshot
    of the menu. State what was checked and what was not.
-4. Pegel: replace the running app when the change should reach the owner (pegel.md). Driver: hand the
+4. Pegel: install it when the change should reach the owner (pegel.md). Driver: hand the
    owner the install command; it needs `sudo` and interrupts all sound.
 5. Bring the documentation in line (below) and commit.
 
