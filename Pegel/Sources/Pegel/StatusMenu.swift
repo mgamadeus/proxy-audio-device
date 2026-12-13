@@ -48,6 +48,8 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         menu.delegate = self
+        // Items are switched off by hand while the system's Sound menu is being operated.
+        menu.autoenablesItems = false
         menu.minimumWidth = MenuMetrics.width
         // Selection is shown by the filled badge, so titles start at the edge.
         menu.showsStateColumn = false
@@ -82,8 +84,10 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
     private func currentSignature() -> String {
         let devices = (model.outputs + model.inputs)
             .map { "\($0.uid)|\($0.name)|\($0.sampleRate)|\($0.hasOwnVolume)|\($0.hasOutput)|\($0.hasInput)" }
-        return (devices + [model.activeOutputUID ?? "-", model.activeInputUID ?? "-",
-                           "\(model.proxyInstalled)", "\(model.launchAtLogin)"]).joined(separator: "\n")
+        return (devices + model.airPlayNames + model.airPlayActive.sorted()
+                + [model.activeOutputUID ?? "-", model.activeInputUID ?? "-", "\(model.proxyInstalled)",
+                   "\(model.launchAtLogin)", "\(model.airPlayBusy)", model.airPlayProblem ?? "-",
+                   "\(model.airPlayNeedsPermission)"]).joined(separator: "\n")
     }
 
     private func rebuild() {
@@ -98,6 +102,8 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
         for device in model.outputs {
             menu.addItem(deviceItem(device, input: false))
         }
+
+        addAirPlaySection()
 
         menu.addItem(.separator())
         menu.addItem(.sectionHeader(title: L("Eingabe", "Input")))
@@ -118,9 +124,46 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
                                 action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
+    private func addAirPlaySection() {
+        menu.addItem(.sectionHeader(title: "AirPlay"))
+        for name in model.airPlayNames {
+            let selected = model.airPlayActive.contains(name)
+            let item = NSMenuItem(title: name, action: #selector(selectAirPlay(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = name
+            item.image = DeviceBadge.image(symbol: "airplayaudio", selected: selected)
+            item.subtitle = selected ? L("AirPlay · aktiv", "AirPlay · active") : "AirPlay"
+            item.isEnabled = !model.airPlayBusy
+            if selected { item.setAccessibilityValue(L("ausgewählt", "selected")) }
+            menu.addItem(item)
+        }
+
+        let title: String
+        if model.airPlayNeedsPermission {
+            title = L("AirPlay einrichten …", "Set Up AirPlay…")
+        } else if model.airPlayBusy {
+            title = L("Wird umgeschaltet …", "Switching…")
+        } else if model.airPlayNames.isEmpty {
+            title = L("AirPlay-Geräte suchen", "Find AirPlay Devices")
+        } else {
+            title = L("Liste aktualisieren", "Refresh List")
+        }
+        let refresh = NSMenuItem(title: title, action: #selector(refreshAirPlay), keyEquivalent: "")
+        refresh.target = self
+        refresh.isEnabled = !model.airPlayBusy
+        if model.airPlayNeedsPermission {
+            refresh.subtitle = L("Braucht die Freigabe „Bedienungshilfen“", "Needs Accessibility access")
+        } else if let problem = model.airPlayProblem {
+            refresh.subtitle = problem
+        }
+        menu.addItem(refresh)
+    }
+
     private func deviceItem(_ device: AudioDeviceInfo, input: Bool) -> NSMenuItem {
         let style = DeviceStyle(device, input: input)
-        let selected = device.uid == (input ? model.activeInputUID : model.activeOutputUID)
+        let selected = input
+            ? device.uid == model.activeInputUID
+            : device.uid == model.activeOutputUID && model.airPlayActive.isEmpty
         let item = NSMenuItem(title: style.title, action: #selector(selectDevice(_:)), keyEquivalent: "")
         item.target = self
         item.representedObject = DeviceChoice(device, input: input)
@@ -153,6 +196,15 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
     @objc private func selectDevice(_ sender: NSMenuItem) {
         guard let choice = sender.representedObject as? DeviceChoice else { return }
         if choice.input { model.selectInput(choice.device) } else { model.selectOutput(choice.device) }
+    }
+
+    @objc private func selectAirPlay(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String else { return }
+        model.toggleAirPlay(name)
+    }
+
+    @objc private func refreshAirPlay() {
+        model.refreshAirPlay()
     }
 
     @objc private func openSoundSettings() {

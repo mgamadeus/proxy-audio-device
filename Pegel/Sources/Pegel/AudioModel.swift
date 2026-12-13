@@ -20,6 +20,11 @@ final class AudioModel: ObservableObject {
     @Published private(set) var volumeAvailable = false
     @Published private(set) var sampleRate: Double = 0
     @Published private(set) var launchAtLogin = false
+    /// AirPlay receivers as the system's Sound menu lists them. Empty until read once.
+    @Published private(set) var airPlayNames: [String] = []
+    @Published private(set) var airPlayActive: Set<String> = []
+    @Published private(set) var airPlayBusy = false
+    @Published private(set) var airPlayProblem: String?
 
     /// The device macOS plays to: the proxy, or a device that has its own volume.
     private var controlDevice = AudioSystem.unknown
@@ -29,6 +34,10 @@ final class AudioModel: ObservableObject {
     private let savedVolumesKey = "volumeByTargetUID"
     /// Level used the first time a device without own volume is routed through the proxy.
     private let firstUseVolume: Float = 0.2
+    private let airPlayNamesKey = "airPlayNames"
+    private var localOutputNames: Set<String> = []
+    private var defaultOutputIsAirPlay = false
+    private var lastAirPlayChange = Date.distantPast
     /// While true, observed levels are not stored: the driver may be showing its start-up value.
     private var holdRemembering = true
 
@@ -43,6 +52,7 @@ final class AudioModel: ObservableObject {
         systemListeners.append(AudioSystem.listen(AudioSystem.system, AudioSystem.address(kAudioHardwarePropertyServiceRestarted)) { [weak self] in
             Task { @MainActor in self?.audioServiceRestarted() }
         })
+        airPlayNames = defaults.stringArray(forKey: airPlayNamesKey) ?? []
         refresh()
         restoreProxyVolume()
         holdRemembering = false
@@ -79,12 +89,22 @@ final class AudioModel: ObservableObject {
     func refresh() {
         let all = AudioSystem.allDevices().compactMap(AudioSystem.info)
         proxyInstalled = ProxyControl.isInstalled
-        outputs = all.filter { $0.hasOutput && !$0.isProxy }
+        // An AirPlay receiver the system has selected shows up as a device of its own; it is listed
+        // in the AirPlay section instead.
+        outputs = all.filter { $0.hasOutput && !$0.isProxy && $0.transport != kAudioDeviceTransportTypeAirPlay }
+        localOutputNames = Set(all.filter { $0.hasOutput && $0.transport != kAudioDeviceTransportTypeAirPlay }.map(\.name))
         inputs = all.filter { $0.hasInput && !$0.isProxy }
 
         let defaultOutput = AudioSystem.defaultDevice(input: false)
         let defaultOutputInfo = all.first { $0.id == defaultOutput }
         viaProxy = defaultOutputInfo?.isProxy ?? false
+        defaultOutputIsAirPlay = defaultOutputInfo?.transport == kAudioDeviceTransportTypeAirPlay
+        if defaultOutputIsAirPlay, airPlayActive.isEmpty, let name = defaultOutputInfo?.name, airPlayNames.contains(name) {
+            airPlayActive = [name]
+        } else if !defaultOutputIsAirPlay, !airPlayActive.isEmpty, Date().timeIntervalSince(lastAirPlayChange) > 8 {
+            // The output went back to a local device, by this app or anywhere else in the system.
+            airPlayActive = []
+        }
         activeOutputUID = viaProxy ? ProxyControl.targetUID() : defaultOutputInfo?.uid
         sampleRate = outputs.first { $0.uid == activeOutputUID }?.sampleRate ?? defaultOutputInfo?.sampleRate ?? 0
 
@@ -114,7 +134,8 @@ final class AudioModel: ObservableObject {
     // MARK: Actions
 
     func selectOutput(_ device: AudioDeviceInfo) {
-        guard device.uid != activeOutputUID else { return }
+        guard device.uid != activeOutputUID || !airPlayActive.isEmpty else { return }
+        airPlayActive = []
         if device.hasOwnVolume {
             AudioSystem.setDefaultOutput(device.id)
         } else if proxyInstalled {
@@ -158,10 +179,56 @@ final class AudioModel: ObservableObject {
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
+    // MARK: AirPlay, through the system's own Sound menu
+
+    var airPlayNeedsPermission: Bool { !SystemSoundMenu.isTrusted }
+
+    /// Switches the system output to an AirPlay receiver, or away from it if it is in use.
+    func toggleAirPlay(_ name: String) {
+        runSystemSoundMenu(pressing: name)
+    }
+
+    func refreshAirPlay() {
+        runSystemSoundMenu(pressing: nil)
+    }
+
+    private func runSystemSoundMenu(pressing name: String?) {
+        guard !airPlayBusy else { return }
+        guard SystemSoundMenu.isTrusted else {
+            SystemSoundMenu.requestTrust()
+            return
+        }
+        airPlayBusy = true
+        airPlayProblem = nil
+        let local = localOutputNames
+        // Give this app's own menu time to close before the system's opens.
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.25) {
+            let result = SystemSoundMenu.run(pressing: name)
+            DispatchQueue.main.async {
+                self.airPlayBusy = false
+                switch result {
+                case .success(let entries):
+                    let remote = entries.filter { !local.contains($0.name) }
+                    self.airPlayNames = remote.map(\.name)
+                    self.airPlayActive = Set(remote.filter(\.selected).map(\.name))
+                    self.lastAirPlayChange = Date()
+                    self.defaults.set(self.airPlayNames, forKey: self.airPlayNamesKey)
+                case .failure(.menuExtraMissing):
+                    self.airPlayProblem = L("„Ton“ muss in der Menüleiste eingeblendet sein", "“Sound” must be shown in the menu bar")
+                case .failure(.entryMissing):
+                    self.airPlayProblem = L("Gerät gerade nicht erreichbar", "Device not available right now")
+                case .failure:
+                    self.airPlayProblem = L("Ton-Menü des Systems nicht erreichbar", "System Sound menu not reachable")
+                }
+                self.refreshSoon()
+            }
+        }
+    }
+
     private func refreshSoon() {
         refresh()
         // The default device and the proxy target change asynchronously.
-        for delay in [0.25, 1.0] {
+        for delay in [0.25, 1.0, 3.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 Task { @MainActor in self?.refresh() }
             }

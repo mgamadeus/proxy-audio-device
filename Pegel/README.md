@@ -29,6 +29,14 @@ Sound settings are open. What was tried:
   them is killed at launch (exit 137), so this route is closed while SIP is on.
 - Bonjour (`dns-sd -B _airplay._tcp`) lists the receivers by name without any permission.
 
-Routes that remain: drive the system's Sound menu through Accessibility (needs that permission, opens
-the system menu briefly), or send AirPlay ourselves from audio captured at the proxy device (a
-project of its own, with about two seconds of delay).
+Pegel therefore operates the system's own Sound menu through Accessibility (`SystemSoundMenu.swift`):
+it presses the menu bar item `com.apple.menuextra.sound` (owned by `com.apple.MenuBarAgent` on macOS 27),
+reads the entries `sound-device-<name>` in the Control Center window and presses the wanted one. The
+system menu opens for about a second while this runs. Entries that are not local Core Audio devices are
+shown as AirPlay. Pegel needs Accessibility access for this, and "Sound" must be shown in the menu bar.
+
+    build/Pegel.app/Contents/MacOS/Pegel --system-sound list
+    build/Pegel.app/Contents/MacOS/Pegel --system-sound press "<entry name>"
+
+Not done: sending AirPlay ourselves from audio captured at the proxy device (a project of its own,
+with about two seconds of delay).
