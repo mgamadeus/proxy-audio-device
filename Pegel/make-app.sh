@@ -21,12 +21,15 @@ cp "$binary" "$app/Contents/MacOS/Pegel"
 cp vendor/cliairplay "$app/Contents/MacOS/cliairplay"
 cp vendor/cliairplay-LICENSE "$app/Contents/Resources/cliairplay-LICENSE"
 cp vendor/cliairplay-THIRD_PARTY_NOTICES.md "$app/Contents/Resources/cliairplay-THIRD_PARTY_NOTICES.md"
+# The app icon (design/logo: the drawings, the iconset and the .icns built from it).
+cp design/logo/Pegel.icns "$app/Contents/Resources/Pegel.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key><string>Pegel</string>
+    <key>CFBundleIconFile</key><string>Pegel</string>
     <key>CFBundleIdentifier</key><string>net.gerdan.Pegel</string>
     <key>CFBundleName</key><string>Pegel</string>
     <key>CFBundleDisplayName</key><string>Pegel</string>

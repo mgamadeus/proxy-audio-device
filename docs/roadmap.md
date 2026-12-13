@@ -16,6 +16,7 @@ State of 2026-12-13. Finished items are removed from the open lists; what they s
 | AirPlay | Pegel sends itself; switching through the system stays as an option | owner, 2026-12-13 |
 | AirPlay sender | `cliairplay`, after comparing five projects | agent, on the owner's order to pick the best and build it |
 | Upstream PR #80 | not merged as a whole | from the analysis |
+| App icon | a volume knob with a green arc on dark glass, chosen from three drafts (`Pegel/design/logo/`) | owner, 2026-12-13 |
 | A fork on GitHub | yes: created and `mg/fixes` pushed (public) | owner, 2026-12-13 |
 | Where the app runs from | `/Applications/Pegel.app`, installed by `Pegel/install-app.sh`, starting at login | owner, 2026-12-13 |
 
@@ -51,8 +52,10 @@ In the order that seems most useful.
    Open with the owner: menu entry or a sheet, which steps. The sender wants at least 250 ms of lead.
 4. **Say why a speaker is missing or failed** more precisely than one line under its name; an entry to
    forget a pairing.
-5. **An own app icon and menu bar symbol**; a version scheme (`make-app.sh` writes 0.1.0, the count of
-   commits as build number and the commit as `PegelCommit`).
+5. **A menu bar symbol of its own?** The app icon exists; the menu bar still shows the system's speaker
+   symbol because it tells level and mute. A template drawing of the knob lies ready in
+   `Pegel/design/logo/` (the owner was asked, no answer yet). Also open: a version scheme (`make-app.sh`
+   writes 0.1.0, the count of commits as build number and the commit as `PegelCommit`).
 6. From the first concept, not started: level meter of the active microphone, shortcuts for favourite
    devices, sample rate, a hint when the target device is gone.
 7. Tighter sync (PTP) for two speakers in one room: needs a helper running as root. Only if the owner asks.

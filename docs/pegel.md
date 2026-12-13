@@ -40,6 +40,7 @@ that part is in [airplay.md](airplay.md).
         AirPlaySender.swift    one sender process                     ├ airplay.md
         AirPlayEngine.swift    the common timeline                    │
         AirPlayPairing.swift   pairing with a code, the keychain      ┘
+      design/logo/             the app icon: drawings, iconset, Pegel.icns (README there)
       tests/                   stand-in sender and checks, see testing.md
 
 ## How the parts work together
