@@ -221,7 +221,7 @@ final class AudioModel: ObservableObject {
                     self.scheduleAirPlayCheck()
                     self.defaults.set(self.airPlayNames, forKey: self.airPlayNamesKey)
                 case .failure(.menuExtraMissing):
-                    self.airPlayProblem = L("„Ton“ muss in der Menüleiste eingeblendet sein", "“Sound” must be shown in the menu bar")
+                    self.airPlayProblem = L("Kontrollzentrum nicht gefunden", "Control Center not found")
                 case .failure(.entryMissing):
                     self.airPlayProblem = L("Gerät gerade nicht erreichbar", "Device not available right now")
                 case .failure:

@@ -33,7 +33,9 @@ Pegel therefore operates the system's own Sound menu through Accessibility (`Sys
 it presses the menu bar item `com.apple.menuextra.sound` (owned by `com.apple.MenuBarAgent` on macOS 27),
 reads the entries `sound-device-<name>` in the Control Center window and presses the wanted one. The
 system menu opens for about a second while this runs. Entries that are not local Core Audio devices are
-shown as AirPlay. Pegel needs Accessibility access for this, and "Sound" must be shown in the menu bar.
+shown as AirPlay. Pegel needs Accessibility access for this. If "Sound" is not shown in the menu bar,
+Pegel opens Control Center instead (`com.apple.menuextra.controlcenter`), presses `controlcenter-airplay`
+there and finds the same entries; that takes about two seconds instead of one.
 
     build/Pegel.app/Contents/MacOS/Pegel --system-sound list
     build/Pegel.app/Contents/MacOS/Pegel --system-sound press "<entry name>"

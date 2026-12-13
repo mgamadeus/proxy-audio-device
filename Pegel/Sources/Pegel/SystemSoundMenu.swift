@@ -32,14 +32,22 @@ enum SystemSoundMenu {
     /// is given and closes the menu again. Blocks for a few tenths of a second; call it off the main thread.
     static func run(pressing name: String?) -> Result<[SystemSoundEntry], Failure> {
         guard isTrusted else { return .failure(.notTrusted) }
-        guard let extra = soundMenuExtra() else { return .failure(.menuExtraMissing) }
-
+        // The Sound item opens the list directly. If it is not in the menu bar, the list is
+        // reached through Control Center, which is always there.
+        let soundExtra = menuExtra("com.apple.menuextra.sound")
+        guard let extra = soundExtra ?? menuExtra("com.apple.menuextra.controlcenter") else {
+            return .failure(.menuExtraMissing)
+        }
         defer { close(extra) }
         var opened: [AXUIElement]? = entryElements()
         // A press toggles the menu, so only press while it is closed. Retry once: a press that
         // arrives while the menu is still fading out from an earlier use is swallowed.
         for _ in 0..<2 where opened == nil {
             AXUIElementPerformAction(extra, kAXPressAction as CFString)
+            if soundExtra == nil {
+                guard let details = waitForElement("controlcenter-airplay") else { continue }
+                AXUIElementPerformAction(details, kAXPressAction as CFString)
+            }
             opened = waitForEntries()
         }
         guard let boxes = opened else { return .failure(.menuDidNotOpen) }
@@ -96,17 +104,34 @@ enum SystemSoundMenu {
         }
     }
 
-    /// The Sound item in the menu bar. Since macOS 26 the system's menu bar items belong to MenuBarAgent,
+    /// An item of the system in the menu bar. Since macOS 26 these belong to MenuBarAgent,
     /// before that to Control Center.
-    private static func soundMenuExtra() -> AXUIElement? {
+    private static func menuExtra(_ identifier: String) -> AXUIElement? {
         for bundleID in ["com.apple.MenuBarAgent", "com.apple.controlcenter"] {
             guard let app = application(bundleID),
                   let bar = attribute(app, "AXExtrasMenuBar") else { continue }
             var found: [AXUIElement] = []
             find(in: bar as! AXUIElement, depth: 4, where: {
-                (attribute($0, kAXIdentifierAttribute) as? String) == "com.apple.menuextra.sound"
+                (attribute($0, kAXIdentifierAttribute) as? String) == identifier
             }, into: &found, firstOnly: true)
             if let extra = found.first { return extra }
+        }
+        return nil
+    }
+
+    /// Waits for an element inside the open Control Center window.
+    private static func waitForElement(_ identifier: String) -> AXUIElement? {
+        for _ in 0..<30 {
+            if let controlCenter = application("com.apple.controlcenter") {
+                var found: [AXUIElement] = []
+                for window in (attribute(controlCenter, kAXWindowsAttribute) as? [AXUIElement]) ?? [] {
+                    find(in: window, depth: 8, where: {
+                        (attribute($0, kAXIdentifierAttribute) as? String) == identifier
+                    }, into: &found, firstOnly: true)
+                }
+                if let element = found.first { return element }
+            }
+            Thread.sleep(forTimeInterval: 0.05)
         }
         return nil
     }
@@ -139,10 +164,15 @@ enum SystemSoundMenu {
         ((attribute(element, kAXValueAttribute) as? NSNumber)?.intValue ?? 0) != 0
     }
 
+    private static func hasOpenWindow() -> Bool {
+        guard let controlCenter = application("com.apple.controlcenter") else { return false }
+        return !((attribute(controlCenter, kAXWindowsAttribute) as? [AXUIElement]) ?? []).isEmpty
+    }
+
     private static func close(_ extra: AXUIElement) {
-        guard entryElements() != nil else { return }
+        guard hasOpenWindow() else { return }
         AXUIElementPerformAction(extra, kAXPressAction as CFString)
-        for _ in 0..<20 where entryElements() != nil {
+        for _ in 0..<20 where hasOpenWindow() {
             Thread.sleep(forTimeInterval: 0.05)
         }
     }
