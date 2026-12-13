@@ -197,7 +197,9 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
             case .connecting: item.subtitle = L("Verbindet …", "Connecting…")
             case .playing: item.subtitle = L("AirPlay · spielt", "AirPlay · playing")
             case .failed: item.subtitle = state?.message ?? L("Übertragung abgebrochen", "Stream ended")
-            case nil: item.subtitle = receiver.kind
+            case nil:
+                item.subtitle = model.needsPairingFirst(receiver)
+                    ? "\(receiver.kind) · \(L("Kopplung mit Code nötig", "needs pairing with a code"))" : receiver.kind
             }
             if active { item.setAccessibilityValue(L("ausgewählt", "selected")) }
             menu.addItem(item)
@@ -295,7 +297,49 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
 
     @objc private func selectReceiver(_ sender: NSMenuItem) {
         guard let choice = sender.representedObject as? ReceiverChoice else { return }
-        model.toggleReceiver(choice.receiver)
+        if model.needsPairingFirst(choice.receiver) {
+            pair(choice.receiver)
+        } else {
+            model.toggleReceiver(choice.receiver)
+        }
+    }
+
+    /// Apple TVs and some Macs show a code on their screen the first time.
+    private func pair(_ receiver: AirPlayReceiver) {
+        model.pair(receiver, askCode: { answer in
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = L("Code von „\(receiver.name)“ eingeben", "Enter the code from “\(receiver.name)”")
+            alert.informativeText = L("Das Gerät zeigt jetzt einen Code auf seinem Bildschirm an.",
+                                      "The device is now showing a code on its screen.")
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 160, height: 24))
+            field.placeholderString = "0000"
+            field.alignment = .center
+            alert.accessoryView = field
+            alert.addButton(withTitle: L("Koppeln", "Pair"))
+            alert.addButton(withTitle: L("Abbrechen", "Cancel"))
+            alert.window.initialFirstResponder = field
+            let pressed = alert.runModal()
+            answer(pressed == .alertFirstButtonReturn ? field.stringValue.trimmingCharacters(in: .whitespaces) : nil)
+        }, completion: { [weak self] result in
+            switch result {
+            case .success:
+                self?.model.toggleReceiver(receiver)
+            case .failure(.cancelled):
+                break
+            case .failure(let failure):
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = L("„\(receiver.name)“ lässt sich nicht koppeln", "“\(receiver.name)” cannot be paired")
+                alert.informativeText = failure == .refused
+                    ? L("Das Gerät lehnt die Kopplung ab. Bei einem Mac steht der AirPlay-Empfänger vermutlich auf „Aktueller Benutzer“; mit „Alle im selben Netzwerk“ nimmt er auch Pegel an (Systemeinstellungen › Allgemein › AirDrop & Handoff).",
+                        "The device refuses pairing. On a Mac the AirPlay Receiver is probably set to “Current User”; with “Anyone on the Same Network” it accepts Pegel too (System Settings › General › AirDrop & Handoff).")
+                    : L("Der Code wurde nicht angenommen oder die Verbindung brach ab.",
+                        "The code was not accepted or the connection broke off.")
+                alert.runModal()
+            }
+        })
     }
 
     func applicationWillTerminate(_ notification: Notification) {

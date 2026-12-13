@@ -44,7 +44,8 @@ final class AirPlaySender {
         commandPath = NSTemporaryDirectory() + "pegel-\(getpid())-\(AirPlaySender.counter).cmd"
     }
 
-    func launch(binary: URL, localAddress: String, volume: Int) throws {
+    /// - Parameter credentials: the keys from an earlier pairing, for receivers that want one.
+    func launch(binary: URL, localAddress: String, volume: Int, credentials: String?) throws {
         unlink(commandPath)
         guard mkfifo(commandPath, 0o600) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
         // Read-write so that opening never waits for the other side.
@@ -62,8 +63,11 @@ final class AirPlaySender {
             "--cmdpipe", commandPath,
             "--client-name", "Pegel",
             "--txt", receiver.txtArgument,
-            receiver.address,
         ]
+        if let credentials {
+            process.arguments! += ["--dacp", AirPlayCredentials.clientID, "--auth", credentials]
+        }
+        process.arguments!.append(receiver.address)
         // For trying other routes by hand, e.g. PEGEL_CLIAIRPLAY_ARGS="--ap2-native --debug 5".
         if let extra = ProcessInfo.processInfo.environment["PEGEL_CLIAIRPLAY_ARGS"] {
             process.arguments?.insert(contentsOf: extra.split(separator: " ").map(String.init), at: 0)

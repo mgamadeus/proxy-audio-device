@@ -37,17 +37,22 @@ final class FileSource: AirPlaySource {
         let chunkFrames = 441
         let total = pcm.count / 4 + gapFrames
         var position = 0
+        let began = Date()
         let timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(10), leeway: .microseconds(200))
         timer.setEventHandler { [pcm] in
-            var chunk = Data(count: chunkFrames * 4)
-            let offset = (position % total) * 4
-            if offset < pcm.count {
-                let end = min(offset + chunkFrames * 4, pcm.count)
-                chunk.replaceSubrange(0..<(end - offset), with: pcm[offset..<end])
+            // By the clock, not by the number of ticks: a late tick is merged with the next one.
+            let due = Int(Date().timeIntervalSince(began) * 44_100)
+            while position + chunkFrames <= due {
+                var chunk = Data(count: chunkFrames * 4)
+                let offset = (position % total) * 4
+                if offset < pcm.count {
+                    let end = min(offset + chunkFrames * 4, pcm.count)
+                    chunk.replaceSubrange(0..<(end - offset), with: pcm[offset..<end])
+                }
+                position += chunkFrames
+                handler(chunk, Date().timeIntervalSince1970 * 1000)
             }
-            position += chunkFrames
-            handler(chunk, Date().timeIntervalSince1970 * 1000)
         }
         self.timer = timer
         timer.resume()
@@ -88,9 +93,14 @@ final class AirPlayEngine {
         var wantsAudio = false
         var firstFrame: Int64?
         var retries = 0
-        init(receiver: AirPlayReceiver, volume: Int) {
+        var hasPlayed = false
+        /// Frames this receiver still has to leave out to be back on the common timeline.
+        var skipFrames: Int64 = 0
+        let credentials: String?
+        init(receiver: AirPlayReceiver, volume: Int, credentials: String?) {
             self.receiver = receiver
             self.volume = volume
+            self.credentials = credentials
         }
     }
 
@@ -112,10 +122,10 @@ final class AirPlayEngine {
     private var pendingCorrectionMs = 0.0
     private var dropFrames = 0
     private var lastChunkMs = 0.0
-    private var lastResync = Date.distantPast
     /// Keeps the timeline moving while the source is quiet: a capture of the system audio
     /// delivers nothing at all while no program plays.
     private var filler: DispatchSourceTimer?
+    private var activity: NSObjectProtocol?
 
     init() {
         binary = AirPlayEngine.locateBinary()
@@ -130,6 +140,7 @@ final class AirPlayEngine {
     }
 
     var isAvailable: Bool { binary != nil }
+    var senderBinary: URL? { binary }
 
     static func locateBinary() -> URL? {
         var candidates: [URL] = []
@@ -143,10 +154,10 @@ final class AirPlayEngine {
 
     // MARK: Control (any thread)
 
-    func activate(_ receiver: AirPlayReceiver, volume: Int) {
+    func activate(_ receiver: AirPlayReceiver, volume: Int, credentials: String? = nil) {
         queue.async { [self] in
             if let entry = entries[receiver.id], entry.sender != nil { return }
-            let entry = Entry(receiver: receiver, volume: volume)
+            let entry = Entry(receiver: receiver, volume: volume, credentials: credentials)
             entries[receiver.id] = entry
             launch(entry)
             publish()
@@ -188,6 +199,7 @@ final class AirPlayEngine {
             sourceGeneration += 1
             stopFiller()
             originMs = nil
+            endActivity()
         }
     }
 
@@ -255,8 +267,10 @@ final class AirPlayEngine {
         entry.message = nil
         entry.wantsAudio = false
         entry.firstFrame = nil
+        entry.skipFrames = 0
         do {
-            try sender.launch(binary: binary, localAddress: localAddress, volume: entry.volume)
+            try sender.launch(binary: binary, localAddress: localAddress, volume: entry.volume,
+                              credentials: entry.credentials)
             log("\(entry.receiver.name): sender started for \(entry.receiver.address):\(entry.receiver.port) via \(localAddress), volume \(entry.volume)")
             startTimelineIfNeeded()
         } catch {
@@ -290,24 +304,24 @@ final class AirPlayEngine {
                 }
             }
             entry.phase = .playing
+            entry.hasPlayed = true
             entry.message = nil
             publish()
             queue.asyncAfter(deadline: .now() + 60) { [weak entry] in
                 if let entry, entry.phase == .playing { entry.retries = 0 }
             }
         case .reanchored(let shifted):
-            log("\(entry.receiver.name): timeline moved by \(shifted) frames")
-            // Each sender pads on its own, so a group is out of step afterwards.
-            if entries.values.filter({ $0.sender != nil }).count > 1, Date().timeIntervalSince(lastResync) > 30 {
-                lastResync = Date()
-                for other in entries.values where other.sender != nil { relaunch(other) }
-            }
+            // The sender could not keep the plan (a start acknowledged too late, a stall on the
+            // network) and moved its own timeline back by `shifted` frames. Leaving out as much
+            // audio for this receiver puts it back in step with the others.
+            entry.skipFrames += Int64(shifted)
+            log("\(entry.receiver.name): timeline moved by \(shifted) frames, skipping as much")
         case .ended(let code, let detail):
             entry.sender = nil
             log("\(entry.receiver.name): sender ended, code \(code ?? "-") \(detail ?? "")")
             guard let code else { return }
             let final = ["auth_required", "auth_failed", "pairing_refused", "receiver_closed"].contains(code)
-            if !final, entry.retries < 3 {
+            if !final, entry.retries < (entry.hasPlayed ? 3 : 1) {
                 entry.retries += 1
                 entry.phase = .connecting
                 publish()
@@ -361,6 +375,9 @@ final class AirPlayEngine {
         earliestLateMs = .greatestFiniteMagnitude
         driftWindowStart = originMs ?? 0
         startFiller()
+        // Without this macOS may slow the timers of an app that shows no window.
+        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
+                                                         reason: "Sending audio to AirPlay speakers")
         log("timeline started")
     }
 
@@ -394,14 +411,31 @@ final class AirPlayEngine {
         }
     }
 
+    private var isIdle: Bool {
+        !entries.values.contains(where: { $0.sender != nil || $0.phase == .connecting })
+    }
+
+    /// Ends the capture a moment after the last receiver is gone. The Mac's own output comes back
+    /// with that, and the app first gets the chance to put the Mac's level back (see `onChange`).
     private func stopSourceIfIdle() {
-        guard filler != nil, !entries.values.contains(where: { $0.sender != nil || $0.phase == .connecting }) else { return }
+        guard filler != nil, isIdle else { return }
+        queue.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.stopSourceNow() }
+    }
+
+    private func stopSourceNow() {
+        guard filler != nil, isIdle else { return }
         source?.stop()
         source = nil
         sourceGeneration += 1
         stopFiller()
         originMs = nil
+        endActivity()
         log("source and timeline stopped")
+    }
+
+    private func endActivity() {
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
     }
 
     private func startFiller() {
@@ -481,6 +515,10 @@ final class AirPlayEngine {
                 guard boundary < frames + count else { continue }
                 entry.firstFrame = boundary
                 sender.write(data.suffix(from: data.startIndex + Int(boundary - frames) * 4))
+            } else if entry.skipFrames > 0 {
+                let skip = min(entry.skipFrames, count)
+                entry.skipFrames -= skip
+                if skip < count { sender.write(data.suffix(from: data.startIndex + Int(skip) * 4)) }
             } else {
                 sender.write(data)
             }

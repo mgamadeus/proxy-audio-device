@@ -12,6 +12,14 @@ struct AirPlayReceiver: Equatable {
     var model: String { txt["model"] ?? txt["am"] ?? "" }
     var requiresPassword: Bool { txt["pw"] == "true" }
 
+    /// Macs and Apple TVs: they want to be paired first (a code on their screen), or only accept
+    /// devices of the same Apple account. HomePods and most speakers do not.
+    var needsPairing: Bool {
+        let text = (txt["flags"] ?? txt["sf"] ?? "0").replacingOccurrences(of: "0x", with: "")
+        let flags = UInt64(text, radix: 16) ?? 0
+        return flags & 0x208 != 0 || requiresPassword
+    }
+
     /// The TXT record in the form the sender expects (`key=value` pairs, space separated).
     var txtArgument: String {
         txt.filter { !$0.value.isEmpty && !$0.value.contains(" ") && !$0.key.contains(" ") }

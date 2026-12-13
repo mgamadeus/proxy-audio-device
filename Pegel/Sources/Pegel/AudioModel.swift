@@ -59,6 +59,7 @@ final class AudioModel: ObservableObject {
     private let browser = AirPlayBrowser()
     private let airPlayViaSystemKey = "airPlayViaSystem"
     private let receiverVolumesKey = "airPlayVolumes"
+    private let localVolumeKey = "localVolumeBeforeAirPlay"
     /// Level for a receiver that is used for the first time.
     private let firstReceiverVolume = 20
     /// The Mac's own level when sending started. While sending, the volume keys move the
@@ -80,8 +81,11 @@ final class AudioModel: ObservableObject {
         })
         airPlayNames = defaults.stringArray(forKey: airPlayNamesKey) ?? []
         airPlayViaSystem = defaults.bool(forKey: airPlayViaSystemKey)
+        // For screenshots: PEGEL_HIDE_RECEIVERS="Name 1,Name 2" leaves receivers out of the list.
+        let hidden = Set((ProcessInfo.processInfo.environment["PEGEL_HIDE_RECEIVERS"] ?? "")
+            .split(separator: ",").map(String.init))
         browser.onChange = { [weak self] list in
-            MainActor.assumeIsolated { self?.receivers = list }
+            MainActor.assumeIsolated { self?.receivers = list.filter { !hidden.contains($0.name) } }
         }
         engine.onChange = { [weak self] states in
             MainActor.assumeIsolated { self?.engineChanged(states) }
@@ -96,6 +100,7 @@ final class AudioModel: ObservableObject {
         }
         if !airPlayViaSystem { browser.start() }
         refresh()
+        restoreLocalVolumeAfterCrash()
         restoreProxyVolume()
         holdRemembering = false
     }
@@ -119,6 +124,7 @@ final class AudioModel: ObservableObject {
     }
 
     var menuBarSymbol: String {
+        if sendingAirPlay { return "airplayaudio" }
         guard volumeAvailable else { return "speaker.wave.2.fill" }
         if muted || volume <= 0.001 { return "speaker.slash.fill" }
         if volume < 0.34 { return "speaker.wave.1.fill" }
@@ -250,12 +256,49 @@ final class AudioModel: ObservableObject {
         if !sendingAirPlay {
             localVolumeBeforeAirPlay = volumeAvailable ? volume : nil
             receiverBaseVolumes = [:]
+            // Also on disk, in case the app ends without getting to put the level back.
+            if let level = localVolumeBeforeAirPlay {
+                defaults.set(Double(level), forKey: localVolumeKey)
+            } else {
+                defaults.removeObject(forKey: localVolumeKey)
+            }
         }
         let level = receiverVolumes[receiver.id] ?? firstReceiverVolume
         receiverBaseVolumes[receiver.id] = Double(level) / masterFactor
         // Shown at once; the engine's own state follows.
         receiverStates[receiver.id] = AirPlayEngine.Status(phase: .connecting, volume: level, message: nil)
-        engine.activate(receiver, volume: muted ? 0 : level)
+        engine.activate(receiver, volume: muted ? 0 : level,
+                        credentials: receiver.needsPairing ? AirPlayCredentials.load(receiver.id) : nil)
+    }
+
+    /// The receiver wants a pairing that has not been done yet.
+    func needsPairingFirst(_ receiver: AirPlayReceiver) -> Bool {
+        receiver.needsPairing && AirPlayCredentials.load(receiver.id) == nil
+    }
+
+    private var pairing: AirPlayPairing?
+
+    /// Makes the receiver show its code and stores the keys it hands out.
+    func pair(_ receiver: AirPlayReceiver,
+              askCode: @escaping (@escaping (String?) -> Void) -> Void,
+              completion: @escaping (Result<Void, AirPlayPairing.Failure>) -> Void) {
+        guard let binary = engine.senderBinary,
+              let localAddress = LocalNetwork.localAddress(reaching: receiver.address) else {
+            completion(.failure(.failed))
+            return
+        }
+        let pairing = AirPlayPairing()
+        self.pairing = pairing
+        pairing.run(receiver: receiver, binary: binary, localAddress: localAddress, askCode: askCode) { [weak self] result in
+            self?.pairing = nil
+            switch result {
+            case .success(let keys):
+                AirPlayCredentials.save(receiver.id, keys)
+                completion(.success(()))
+            case .failure(let failure):
+                completion(.failure(failure))
+            }
+        }
     }
 
     /// Sets one receiver's level (0–100).
@@ -288,8 +331,30 @@ final class AudioModel: ObservableObject {
     /// Ends all streams at once. Also used when the app quits.
     func stopSendingAirPlay() {
         guard !receiverStates.isEmpty else { return }
+        // First the level, then the stop: the Mac's own output is audible again right after it.
+        restoreLocalVolume()
         engine.shutDown()
         engineChanged([:])
+    }
+
+    /// Back to the level the Mac had before sending started.
+    private func restoreLocalVolume() {
+        if let level = localVolumeBeforeAirPlay, volumeAvailable {
+            AudioSystem.setVolume(controlDevice, level)
+            volume = level
+        }
+        localVolumeBeforeAirPlay = nil
+        receiverBaseVolumes = [:]
+        defaults.removeObject(forKey: localVolumeKey)
+    }
+
+    /// The app ended while it was sending: the Mac's level may still be where the volume keys
+    /// left it for the speakers.
+    private func restoreLocalVolumeAfterCrash() {
+        guard let level = defaults.object(forKey: localVolumeKey) as? Double else { return }
+        defaults.removeObject(forKey: localVolumeKey)
+        if volumeAvailable { AudioSystem.setVolume(controlDevice, Float(level)) }
+        refreshLevel()
     }
 
     /// The Mac's level relative to where it was when sending started.
@@ -331,13 +396,8 @@ final class AudioModel: ObservableObject {
         }
         receiverStates = merged
         if wasSending, !sendingAirPlay {
-            // The Mac plays by itself again: back to the level it had before.
-            if let level = localVolumeBeforeAirPlay, volumeAvailable {
-                AudioSystem.setVolume(controlDevice, level)
-                volume = level
-            }
-            localVolumeBeforeAirPlay = nil
-            receiverBaseVolumes = [:]
+            // The Mac plays by itself again in a moment.
+            restoreLocalVolume()
         }
     }
 

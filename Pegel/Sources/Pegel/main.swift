@@ -84,21 +84,56 @@ if let index = CommandLine.arguments.firstIndex(of: "--airplay-test") {
     engine.onChange = { states in
         print("state:", states.map { "\($0.key)=\($0.value.phase) vol \($0.value.volume) \($0.value.message ?? "")" }.sorted().joined(separator: "; "))
     }
-    guard engine.isAvailable else { print("cliairplay not found"); exit(1) }
+    guard engine.isAvailable, let binary = engine.senderBinary else { print("cliairplay not found"); exit(1) }
     var chosen = names.compactMap { name in browser.receivers.first { $0.name == name } }
     guard chosen.count == names.count else { print("receiver not found"); exit(1) }
-    // --manual <name>@<ip>:<port>: a receiver that is not looked up with Bonjour.
+    // --manual <name>@<ip>:<port>: a receiver that is not looked up with Bonjour;
+    // --manual-flags <hex> gives it the flags of its Bonjour record (0x200: wants pairing).
+    var manuals: [AirPlayReceiver] = []
     for manual in values("--manual") {
         let parts = manual.split(whereSeparator: { $0 == "@" || $0 == ":" }).map(String.init)
         guard parts.count == 3, let port = Int(parts[2]) else { print("bad --manual"); exit(1) }
-        chosen.append(AirPlayReceiver(id: parts[0], name: parts[0], address: parts[1], port: port, txt: [:]))
+        let txt = values("--manual-flags").first.map { ["flags": $0] } ?? [:]
+        manuals.append(AirPlayReceiver(id: parts[0], name: parts[0], address: parts[1], port: port, txt: txt))
     }
+    // --pair <name>: pair with a receiver that shows a code; the code is asked for on the terminal.
+    // --unpair <name>: forget its keys.
+    let known = browser.receivers + manuals
+    if let name = values("--unpair").first, let receiver = known.first(where: { $0.name == name }) {
+        AirPlayCredentials.remove(receiver.id)
+        print("keys of \(name) removed")
+        exit(0)
+    }
+    if let name = values("--pair").first {
+        guard let receiver = known.first(where: { $0.name == name }),
+              let local = LocalNetwork.localAddress(reaching: receiver.address) else { print("receiver not found"); exit(1) }
+        let pairing = AirPlayPairing()
+        pairing.run(receiver: receiver, binary: binary, localAddress: local, askCode: { answer in
+            print("Code shown on \(receiver.name): ", terminator: "")
+            fflush(stdout)
+            answer(readLine())
+        }, completion: { result in
+            switch result {
+            case .success(let keys):
+                AirPlayCredentials.save(receiver.id, keys)
+                print("paired, keys stored (\(keys.count) characters)")
+                exit(0)
+            case .failure(let failure):
+                print("pairing failed: \(failure)")
+                exit(1)
+            }
+        })
+        RunLoop.main.run(until: Date().addingTimeInterval(120))
+        exit(1)
+    }
+    chosen += manuals
     guard !chosen.isEmpty else { print("no receiver given"); exit(1) }
     // --stagger <seconds>: add the receivers one after the other.
     let stagger = Double(values("--stagger").first ?? "") ?? 0
     for (position, receiver) in chosen.enumerated() {
         DispatchQueue.main.asyncAfter(deadline: .now() + stagger * Double(position)) {
-            engine.activate(receiver, volume: volume)
+            engine.activate(receiver, volume: volume,
+                            credentials: receiver.needsPairing ? AirPlayCredentials.load(receiver.id) : nil)
         }
     }
     // --volume-at <seconds>:<percent>: change the volume of the first receiver while playing.
