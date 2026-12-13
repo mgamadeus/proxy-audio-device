@@ -1,5 +1,6 @@
 #!/bin/bash
 # Builds Pegel.app (arm64) into build/ and signs it with the local "Developer ID Application" identity.
+# This is the bundle for checks; install-app.sh puts it into /Applications.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -8,6 +9,11 @@ swift build -c release --arch arm64
 binary="$(swift build -c release --arch arm64 --show-bin-path)/Pegel"
 
 app="build/Pegel.app"
+# The bundle says which commit it was built from: the build number counts the commits, PegelCommit names
+# the commit ("+" marks uncommitted changes in Pegel/).
+commit="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+[ -z "$(git status --porcelain -- . 2>/dev/null)" ] || commit="$commit+"
+build="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/Pegel"
@@ -15,7 +21,7 @@ cp "$binary" "$app/Contents/MacOS/Pegel"
 cp vendor/cliairplay "$app/Contents/MacOS/cliairplay"
 cp vendor/cliairplay-LICENSE "$app/Contents/Resources/cliairplay-LICENSE"
 cp vendor/cliairplay-THIRD_PARTY_NOTICES.md "$app/Contents/Resources/cliairplay-THIRD_PARTY_NOTICES.md"
-cat > "$app/Contents/Info.plist" <<'PLIST'
+cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -26,7 +32,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleDisplayName</key><string>Pegel</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleVersion</key><string>$build</string>
+    <key>PegelCommit</key><string>$commit</string>
     <key>LSMinimumSystemVersion</key><string>14.4</string>
     <key>LSUIElement</key><true/>
     <key>NSAudioCaptureUsageDescription</key><string>Pegel sendet den Ton des Mac an AirPlay-Lautsprecher.</string>

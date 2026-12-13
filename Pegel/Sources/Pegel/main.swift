@@ -1,5 +1,25 @@
 import AppKit
 import CoreAudio
+import ServiceManagement
+
+// Start at login, from the command line (run the binary inside the installed bundle):
+//   Pegel --login-item on | off | status
+if let index = CommandLine.arguments.firstIndex(of: "--login-item") {
+    let service = SMAppService.mainApp
+    do {
+        switch CommandLine.arguments.dropFirst(index + 1).first {
+        case "on": try service.register()
+        case "off": try service.unregister()
+        default: break
+        }
+    } catch {
+        print("failed:", error.localizedDescription)
+    }
+    let names: [SMAppService.Status: String] = [.enabled: "enabled", .notRegistered: "not registered",
+                                                .requiresApproval: "requires approval", .notFound: "not found"]
+    print("login item:", names[service.status] ?? "unknown", "|", Bundle.main.bundlePath)
+    exit(service.status == .enabled || CommandLine.arguments.contains("off") ? 0 : 1)
+}
 
 // Checks of the system Sound menu access from the command line:
 //   Pegel --system-sound list
