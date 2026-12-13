@@ -18,6 +18,8 @@ final class SystemAudioTap {
 
     static let sampleRate: Double = 44_100
     static let bytesPerFrame = 4
+    /// The capture needs a device of its own; this prefix keeps it out of the device lists.
+    static let deviceUIDPrefix = "net.gerdan.Pegel.tap."
 
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
@@ -48,7 +50,7 @@ final class SystemAudioTap {
 
         let aggregate: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Pegel Tap",
-            kAudioAggregateDeviceUIDKey: UUID().uuidString,
+            kAudioAggregateDeviceUIDKey: SystemAudioTap.deviceUIDPrefix + UUID().uuidString,
             kAudioAggregateDeviceMainSubDeviceKey: outputUID,
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceIsStackedKey: false,

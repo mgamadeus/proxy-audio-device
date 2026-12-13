@@ -8,6 +8,11 @@ private enum MenuMetrics {
     static let width: CGFloat = 300
 }
 
+private final class ReceiverChoice: NSObject {
+    let receiver: AirPlayReceiver
+    init(_ receiver: AirPlayReceiver) { self.receiver = receiver }
+}
+
 private final class DeviceChoice: NSObject {
     let device: AudioDeviceInfo
     let input: Bool
@@ -39,6 +44,18 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
     private lazy var loginView = SwitchItemView(title: L("Bei Anmeldung starten", "Launch at Login")) { [weak self] isOn in
         self?.model.setLaunchAtLogin(isOn)
     }
+    private lazy var viaSystemView = SwitchItemView(title: L("Über macOS schalten", "Switch through macOS")) { [weak self] isOn in
+        self?.model.setAirPlayViaSystem(isOn)
+    }
+    private lazy var viaSystemItem: NSMenuItem = {
+        let item = NSMenuItem()
+        item.view = viaSystemView
+        item.toolTip = L("Aus: Pegel sendet selbst an die Lautsprecher (mehrere zugleich, je eigene Lautstärke). Ein: Pegel schaltet die Ausgabe über das Ton-Menü des Systems um.",
+                         "Off: Pegel sends to the speakers itself (several at once, each with its own volume). On: Pegel switches the output through the system's Sound menu.")
+        return item
+    }()
+    /// One slider per receiver in use. Kept across rebuilds so that dragging is not interrupted.
+    private var receiverVolumeViews: [String: ReceiverVolumeItemView] = [:]
     private lazy var loginItem: NSMenuItem = {
         let item = NSMenuItem()
         item.view = loginView
@@ -64,7 +81,17 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
         }
         if let index = CommandLine.arguments.firstIndex(of: "--preview") {
             let seconds = CommandLine.arguments.dropFirst(index + 1).first.flatMap(Double.init) ?? 3
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.runPreview(seconds: seconds) }
+            // --preview-receiver <name>: switch that AirPlay receiver on first.
+            var wait = 1.0
+            if let flag = CommandLine.arguments.firstIndex(of: "--preview-receiver"),
+               let name = CommandLine.arguments.dropFirst(flag + 1).first {
+                wait = 5
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                    guard let self, let receiver = self.model.receivers.first(where: { $0.name == name }) else { return }
+                    self.model.toggleReceiver(receiver)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.runPreview(seconds: seconds) }
         }
     }
 
@@ -84,7 +111,12 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
     private func currentSignature() -> String {
         let devices = (model.outputs + model.inputs)
             .map { "\($0.uid)|\($0.name)|\($0.sampleRate)|\($0.hasOwnVolume)|\($0.hasOutput)|\($0.hasInput)" }
-        return (devices + model.airPlayNames + model.airPlayActive.sorted()
+        let direct = model.receivers.map { receiver -> String in
+            let state = model.receiverStates[receiver.id]
+            return "\(receiver.id)|\(receiver.name)|\(receiver.model)|\(state.map { "\($0.phase)" } ?? "-")|\(state?.message ?? "-")"
+        }
+        return (devices + direct + ["\(model.airPlayViaSystem)", "\(model.airPlaySenderAvailable)"]
+                + model.airPlayNames + model.airPlayActive.sorted()
                 + [model.activeOutputUID ?? "-", model.activeInputUID ?? "-", "\(model.proxyInstalled)",
                    "\(model.launchAtLogin)", "\(model.airPlayBusy)", model.airPlayProblem ?? "-",
                    "\(model.airPlayNeedsPermission)"]).joined(separator: "\n")
@@ -126,6 +158,63 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
 
     private func addAirPlaySection() {
         menu.addItem(.sectionHeader(title: "AirPlay"))
+        viaSystemView.isOn = model.airPlayViaSystem
+        guard model.airPlayViaSystem else {
+            addReceivers()
+            menu.addItem(viaSystemItem)
+            return
+        }
+        addSystemAirPlayItems()
+        menu.addItem(viaSystemItem)
+    }
+
+    /// AirPlay sent by Pegel itself: any number of receivers, each with its own level.
+    private func addReceivers() {
+        guard model.airPlaySenderAvailable else {
+            let item = NSMenuItem(title: L("Sender-Programm fehlt", "Sender program missing"), action: nil, keyEquivalent: "")
+            item.subtitle = "fetch-cliairplay.sh"
+            item.isEnabled = false
+            menu.addItem(item)
+            return
+        }
+        if model.receivers.isEmpty {
+            let item = NSMenuItem(title: L("Keine AirPlay-Geräte gefunden", "No AirPlay devices found"), action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
+        var shown: Set<String> = []
+        for receiver in model.receivers {
+            let state = model.receiverStates[receiver.id]
+            let active = state.map { $0.phase != .failed } ?? false
+            let item = NSMenuItem(title: receiver.name, action: #selector(selectReceiver(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = ReceiverChoice(receiver)
+            item.image = DeviceBadge.image(symbol: receiver.symbol, selected: active)
+            switch state?.phase {
+            case .connecting: item.subtitle = L("Verbindet …", "Connecting…")
+            case .playing: item.subtitle = L("AirPlay · spielt", "AirPlay · playing")
+            case .failed: item.subtitle = state?.message ?? L("Übertragung abgebrochen", "Stream ended")
+            case nil: item.subtitle = receiver.kind
+            }
+            if active { item.setAccessibilityValue(L("ausgewählt", "selected")) }
+            menu.addItem(item)
+
+            guard active, let state else { continue }
+            shown.insert(receiver.id)
+            let view = receiverVolumeViews[receiver.id] ?? ReceiverVolumeItemView(name: receiver.name) { [weak self] percent in
+                self?.model.setReceiverVolume(receiver.id, percent)
+            }
+            receiverVolumeViews[receiver.id] = view
+            view.update(percent: state.volume)
+            let sliderItem = NSMenuItem()
+            sliderItem.view = view
+            menu.addItem(sliderItem)
+        }
+        receiverVolumeViews = receiverVolumeViews.filter { shown.contains($0.key) }
+    }
+
+    /// AirPlay switched through the system's own Sound menu.
+    private func addSystemAirPlayItems() {
         for name in model.airPlayNames {
             let selected = model.airPlayActive.contains(name)
             let item = NSMenuItem(title: name, action: #selector(selectAirPlay(_:)), keyEquivalent: "")
@@ -163,7 +252,7 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
         let style = DeviceStyle(device, input: input)
         let selected = input
             ? device.uid == model.activeInputUID
-            : device.uid == model.activeOutputUID && model.airPlayActive.isEmpty
+            : device.uid == model.activeOutputUID && model.airPlayActive.isEmpty && !model.sendingAirPlay
         let item = NSMenuItem(title: style.title, action: #selector(selectDevice(_:)), keyEquivalent: "")
         item.target = self
         item.representedObject = DeviceChoice(device, input: input)
@@ -186,6 +275,9 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
 
     private func updateLevel() {
         volumeView.update(volume: model.volume, muted: model.muted, available: model.volumeAvailable)
+        for (id, view) in receiverVolumeViews {
+            if let state = model.receiverStates[id] { view.update(percent: state.volume) }
+        }
         let image = NSImage(systemSymbolName: model.menuBarSymbol, accessibilityDescription: L("Lautstärke", "Volume"))
         image?.isTemplate = true
         statusItem.button?.image = image
@@ -196,6 +288,15 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
     @objc private func selectDevice(_ sender: NSMenuItem) {
         guard let choice = sender.representedObject as? DeviceChoice else { return }
         if choice.input { model.selectInput(choice.device) } else { model.selectOutput(choice.device) }
+    }
+
+    @objc private func selectReceiver(_ sender: NSMenuItem) {
+        guard let choice = sender.representedObject as? ReceiverChoice else { return }
+        model.toggleReceiver(choice.receiver)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        model.stopSendingAirPlay()
     }
 
     @objc private func selectAirPlay(_ sender: NSMenuItem) {
@@ -231,6 +332,22 @@ final class StatusMenuController: NSObject, NSApplicationDelegate, NSMenuDelegat
             }
         }
         RunLoop.main.add(timer, forMode: .common)
+        // The open menu is a window of this process; its number lets `screencapture -l` take exactly it,
+        // on whichever display it opened.
+        let report = Timer(timeInterval: 1.2, repeats: false) { _ in
+            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+            let own = windows.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == getpid() }
+            let largest = own.max { a, b in
+                let ah = (a[kCGWindowBounds as String] as? [String: CGFloat])?["Height"] ?? 0
+                let bh = (b[kCGWindowBounds as String] as? [String: CGFloat])?["Height"] ?? 0
+                return ah < bh
+            }
+            if let largest, let number = largest[kCGWindowNumber as String] as? Int {
+                print("PREVIEW_WINDOW \(number)")
+                fflush(stdout)
+            }
+        }
+        RunLoop.main.add(report, forMode: .common)
         statusItem.button?.performClick(nil)
     }
 }
@@ -304,6 +421,59 @@ final class VolumeItemView: NSView {
 
     @objc private func sliderMoved() { onVolume(slider.floatValue) }
     @objc private func mutePressed() { onMute() }
+}
+
+/// The level of one AirPlay receiver, below its menu item and aligned with its title.
+final class ReceiverVolumeItemView: NSView {
+    private let slider = NSSlider(value: 0, minValue: 0, maxValue: 100, target: nil, action: nil)
+    private let percent = NSTextField(labelWithString: "")
+    private let onVolume: (Int) -> Void
+
+    init(name: String, onVolume: @escaping (Int) -> Void) {
+        self.onVolume = onVolume
+        super.init(frame: NSRect(x: 0, y: 0, width: MenuMetrics.width, height: 26))
+        autoresizingMask = [.width]
+
+        slider.isContinuous = true
+        slider.controlSize = .small
+        slider.target = self
+        slider.action = #selector(sliderMoved)
+        slider.setAccessibilityLabel(L("Lautstärke \(name)", "Volume \(name)"))
+
+        percent.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        percent.textColor = .secondaryLabelColor
+        percent.alignment = .right
+
+        for view in [slider, percent] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            // Badge (26 pt) plus the gap to the title.
+            slider.leadingAnchor.constraint(equalTo: leadingAnchor, constant: MenuMetrics.leadingInset + 26 + 8),
+            slider.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -2),
+            percent.leadingAnchor.constraint(equalTo: slider.trailingAnchor, constant: 8),
+            percent.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -MenuMetrics.trailingInset),
+            percent.centerYAnchor.constraint(equalTo: slider.centerYAnchor),
+            percent.widthAnchor.constraint(equalToConstant: 38),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func update(percent value: Int) {
+        // Not while the user drags: the model echoes each step.
+        if abs(slider.integerValue - value) > 0, NSApp.currentEvent?.type != .leftMouseDragged {
+            slider.integerValue = value
+        }
+        percent.stringValue = "\(value) %"
+    }
+
+    @objc private func sliderMoved() {
+        percent.stringValue = "\(slider.integerValue) %"
+        onVolume(slider.integerValue)
+    }
 }
 
 /// A line of text with a native switch at the trailing edge. The menu stays open when it is used.

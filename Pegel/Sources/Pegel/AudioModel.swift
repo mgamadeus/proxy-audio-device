@@ -25,6 +25,11 @@ final class AudioModel: ObservableObject {
     @Published private(set) var airPlayActive: Set<String> = []
     @Published private(set) var airPlayBusy = false
     @Published private(set) var airPlayProblem: String?
+    /// AirPlay sent by this app itself: receivers found on the network and the state of those in use.
+    @Published private(set) var receivers: [AirPlayReceiver] = []
+    @Published private(set) var receiverStates: [String: AirPlayEngine.Status] = [:]
+    /// true: AirPlay is switched through the system's Sound menu instead.
+    @Published private(set) var airPlayViaSystem = false
 
     /// The device macOS plays to: the proxy, or a device that has its own volume.
     private var controlDevice = AudioSystem.unknown
@@ -41,6 +46,18 @@ final class AudioModel: ObservableObject {
     /// While true, observed levels are not stored: the driver may be showing its start-up value.
     private var holdRemembering = true
 
+    private let engine = AirPlayEngine()
+    private let browser = AirPlayBrowser()
+    private let airPlayViaSystemKey = "airPlayViaSystem"
+    private let receiverVolumesKey = "airPlayVolumes"
+    /// Level for a receiver that is used for the first time.
+    private let firstReceiverVolume = 20
+    /// The Mac's own level when sending started. While sending, the volume keys move the
+    /// receivers instead (the Mac's output is silent), and this level is put back afterwards.
+    private var localVolumeBeforeAirPlay: Float?
+    /// Receiver levels at the Mac level above; the Mac's level scales them.
+    private var receiverBaseVolumes: [String: Double] = [:]
+
     init() {
         for selector in [kAudioHardwarePropertyDevices,
                          kAudioHardwarePropertyDefaultOutputDevice,
@@ -53,6 +70,22 @@ final class AudioModel: ObservableObject {
             Task { @MainActor in self?.audioServiceRestarted() }
         })
         airPlayNames = defaults.stringArray(forKey: airPlayNamesKey) ?? []
+        airPlayViaSystem = defaults.bool(forKey: airPlayViaSystemKey)
+        browser.onChange = { [weak self] list in
+            MainActor.assumeIsolated { self?.receivers = list }
+        }
+        engine.onChange = { [weak self] states in
+            MainActor.assumeIsolated { self?.engineChanged(states) }
+        }
+        systemListeners.append(AudioSystem.listen(AudioSystem.system, AudioSystem.address(kAudioHardwarePropertyDefaultOutputDevice)) { [weak self] in
+            self?.engine.restartSource()
+        })
+        // For checks and screenshots: send a PCM file (s16le, 44.1 kHz, stereo) instead of the system audio.
+        if let path = ProcessInfo.processInfo.environment["PEGEL_AIRPLAY_FILE"],
+           let file = FileSource(path: path, gapSeconds: 1) {
+            engine.makeSource = { file }
+        }
+        if !airPlayViaSystem { browser.start() }
         refresh()
         restoreProxyVolume()
         holdRemembering = false
@@ -88,6 +121,7 @@ final class AudioModel: ObservableObject {
 
     func refresh() {
         let all = AudioSystem.allDevices().compactMap(AudioSystem.info)
+            .filter { !$0.uid.hasPrefix(SystemAudioTap.deviceUIDPrefix) }
         proxyInstalled = ProxyControl.isInstalled
         // An AirPlay receiver the system has selected shows up as a device of its own; it is listed
         // in the AirPlay section instead.
@@ -128,12 +162,21 @@ final class AudioModel: ObservableObject {
         volumeAvailable = controlDevice != AudioSystem.unknown && AudioSystem.hasVolume(controlDevice)
         volume = volumeAvailable ? (AudioSystem.volume(controlDevice) ?? 0) : 0
         muted = volumeAvailable && AudioSystem.isMuted(controlDevice)
-        rememberProxyVolume()
+        if sendingAirPlay {
+            applyMasterToReceivers()
+        } else {
+            rememberProxyVolume()
+        }
     }
 
     // MARK: Actions
 
     func selectOutput(_ device: AudioDeviceInfo) {
+        if sendingAirPlay {
+            // Like in the system's menu: choosing a local device ends AirPlay.
+            stopSendingAirPlay()
+            if device.uid == activeOutputUID { return }
+        }
         guard device.uid != activeOutputUID || !airPlayActive.isEmpty else { return }
         airPlayActive = []
         if device.hasOwnVolume {
@@ -161,7 +204,11 @@ final class AudioModel: ObservableObject {
         if muted && value > 0 { AudioSystem.setMuted(controlDevice, false) }
         AudioSystem.setVolume(controlDevice, value)
         volume = min(max(value, 0), 1)
-        rememberProxyVolume()
+        if sendingAirPlay {
+            applyMasterToReceivers()
+        } else {
+            rememberProxyVolume()
+        }
     }
 
     func toggleMute() {
@@ -177,6 +224,117 @@ final class AudioModel: ObservableObject {
             NSLog("Pegel: launch at login could not be changed: \(error.localizedDescription)")
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    // MARK: AirPlay, sent by this app
+
+    var airPlaySenderAvailable: Bool { engine.isAvailable }
+
+    /// A receiver is connecting or playing.
+    var sendingAirPlay: Bool { receiverStates.values.contains { $0.phase != .failed } }
+
+    func toggleReceiver(_ receiver: AirPlayReceiver) {
+        if let state = receiverStates[receiver.id], state.phase != .failed {
+            engine.deactivate(receiver.id)
+            return
+        }
+        if !sendingAirPlay {
+            localVolumeBeforeAirPlay = volumeAvailable ? volume : nil
+            receiverBaseVolumes = [:]
+        }
+        let level = receiverVolumes[receiver.id] ?? firstReceiverVolume
+        receiverBaseVolumes[receiver.id] = Double(level) / masterFactor
+        // Shown at once; the engine's own state follows.
+        receiverStates[receiver.id] = AirPlayEngine.Status(phase: .connecting, volume: level, message: nil)
+        engine.activate(receiver, volume: muted ? 0 : level)
+    }
+
+    /// Sets one receiver's level (0–100).
+    func setReceiverVolume(_ id: String, _ percent: Int) {
+        let level = min(max(percent, 0), 100)
+        receiverBaseVolumes[id] = Double(level) / masterFactor
+        var saved = receiverVolumes
+        saved[id] = level
+        receiverVolumes = saved
+        if var state = receiverStates[id] {
+            state.volume = level
+            receiverStates[id] = state
+        }
+        engine.setVolume(id, muted ? 0 : level)
+    }
+
+    func setAirPlayViaSystem(_ viaSystem: Bool) {
+        guard viaSystem != airPlayViaSystem else { return }
+        airPlayViaSystem = viaSystem
+        defaults.set(viaSystem, forKey: airPlayViaSystemKey)
+        if viaSystem {
+            stopSendingAirPlay()
+            browser.stop()
+            receivers = []
+        } else {
+            browser.start()
+        }
+    }
+
+    /// Ends all streams at once. Also used when the app quits.
+    func stopSendingAirPlay() {
+        guard !receiverStates.isEmpty else { return }
+        engine.shutDown()
+        engineChanged([:])
+    }
+
+    /// The Mac's level relative to where it was when sending started.
+    private var masterFactor: Double {
+        guard let start = localVolumeBeforeAirPlay, volumeAvailable else { return 1 }
+        return Double(volume) / Double(max(start, 0.05))
+    }
+
+    /// The volume keys and the slider at the top change the Mac's level; pass that on.
+    private func applyMasterToReceivers() {
+        let factor = masterFactor
+        for (id, state) in receiverStates where state.phase != .failed {
+            guard let base = receiverBaseVolumes[id] else { continue }
+            let level = min(max(Int((base * factor).rounded()), 0), 100)
+            if level != state.volume {
+                var changed = state
+                changed.volume = level
+                receiverStates[id] = changed
+                var saved = receiverVolumes
+                saved[id] = level
+                receiverVolumes = saved
+            }
+            engine.setVolume(id, muted ? 0 : level)
+        }
+    }
+
+    private func engineChanged(_ states: [String: AirPlayEngine.Status]) {
+        let wasSending = sendingAirPlay
+        var merged = states
+        // The engine reports 0 while muted; keep showing the level that comes back afterwards.
+        for (id, state) in states {
+            if let known = receiverStates[id], state.phase != .failed { merged[id]?.volume = known.volume }
+            if state.phase == .failed {
+                // Show the reason for a while, then list the receiver as idle again.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+                    self?.engine.clearFailure(id)
+                }
+            }
+        }
+        receiverStates = merged
+        if wasSending, !sendingAirPlay {
+            // The Mac plays by itself again: back to the level it had before.
+            if let level = localVolumeBeforeAirPlay, volumeAvailable {
+                AudioSystem.setVolume(controlDevice, level)
+                volume = level
+            }
+            localVolumeBeforeAirPlay = nil
+            receiverBaseVolumes = [:]
+        }
+    }
+
+    private var receiverVolumes: [String: Int] {
+        get { defaults.dictionary(forKey: receiverVolumesKey) as? [String: Int] ?? [:] }
+        set { defaults.set(newValue, forKey: receiverVolumesKey) }
     }
 
     // MARK: AirPlay, through the system's own Sound menu

@@ -72,3 +72,6 @@ build-debug/
 
 # SwiftPM
 .build/
+
+# downloaded AirPlay sender (Pegel/fetch-cliairplay.sh)
+Pegel/vendor/

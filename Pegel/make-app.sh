@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+./fetch-cliairplay.sh
 swift build -c release --arch arm64
 binary="$(swift build -c release --arch arm64 --show-bin-path)/Pegel"
 
@@ -10,6 +11,10 @@ app="build/Pegel.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/Pegel"
+# The AirPlay sender, one process per speaker (a separate program under its own licence, GPL-3.0).
+cp vendor/cliairplay "$app/Contents/MacOS/cliairplay"
+cp vendor/cliairplay-LICENSE "$app/Contents/Resources/cliairplay-LICENSE"
+cp vendor/cliairplay-THIRD_PARTY_NOTICES.md "$app/Contents/Resources/cliairplay-THIRD_PARTY_NOTICES.md"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -25,12 +30,19 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>LSMinimumSystemVersion</key><string>14.4</string>
     <key>LSUIElement</key><true/>
     <key>NSAudioCaptureUsageDescription</key><string>Pegel sendet den Ton des Mac an AirPlay-Lautsprecher.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Pegel findet AirPlay-Lautsprecher im Netzwerk und sendet den Ton des Mac an sie.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_airplay._tcp</string>
+        <string>_raop._tcp</string>
+    </array>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
 PLIST
 
 identity="$(security find-identity -v -p codesigning | grep "Developer ID Application" | head -1 | awk '{print $2}')"
+codesign --force --sign "${identity:--}" --timestamp=none --identifier net.gerdan.Pegel.cliairplay "$app/Contents/MacOS/cliairplay"
 codesign --force --sign "${identity:--}" --timestamp=none "$app"
 codesign --verify --strict "$app"
 echo "Built: $PWD/$app"

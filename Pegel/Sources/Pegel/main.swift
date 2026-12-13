@@ -26,8 +26,15 @@ if let index = CommandLine.arguments.firstIndex(of: "--tap-capture"), CommandLin
     let tap = SystemAudioTap()
     var bytes = 0
     var peak: Int16 = 0
+    var firstMs = 0.0
+    var lastMs = 0.0
+    var gaps: [String] = []
     do {
         try tap.start(muteLocalOutput: CommandLine.arguments.contains("--mute")) { buffer in
+            let now = Date().timeIntervalSince1970 * 1000
+            if bytes == 0 { firstMs = now - Double(buffer.count) / 4 / 44.1 }
+            if lastMs > 0, now - lastMs > 50 { gaps.append("\(Int(lastMs - firstMs))+\(Int(now - lastMs))") }
+            lastMs = now
             file.write(Data(buffer))
             bytes += buffer.count
             for sample in buffer.bindMemory(to: Int16.self) where abs(Int32(sample)) > Int32(peak) {
@@ -40,11 +47,67 @@ if let index = CommandLine.arguments.firstIndex(of: "--tap-capture"), CommandLin
     }
     RunLoop.main.run(until: Date().addingTimeInterval(seconds))
     tap.stop()
-    let report = "input \(tap.inputDescription), \(bytes) bytes = \(String(format: "%.2f", Double(bytes) / 4 / 44100)) s, peak \(peak)"
+    let report = "input \(tap.inputDescription), \(bytes) bytes = \(String(format: "%.2f", Double(bytes) / 4 / 44100)) s, peak \(peak), first_ms \(Int(firstMs)), span_ms \(Int(lastMs - firstMs)), gaps(at+length ms) \(gaps.prefix(12).joined(separator: " "))"
     print(report)
     try? report.write(toFile: path + ".txt", atomically: true, encoding: .utf8)
     exit(0)
 }
+
+// Check of the AirPlay sender without the menu:
+//   Pegel --airplay-test <seconds> --receiver <name> [--receiver <name> …] [--volume 15] [--delay 500]
+//         [--file tone.raw] [--list]
+// Without --file the system audio is sent (and the normal output is silent meanwhile).
+if let index = CommandLine.arguments.firstIndex(of: "--airplay-test") {
+    signal(SIGPIPE, SIG_IGN)
+    let arguments = CommandLine.arguments
+    func values(_ flag: String) -> [String] {
+        arguments.indices.filter { arguments[$0] == flag && $0 + 1 < arguments.count }.map { arguments[$0 + 1] }
+    }
+    let seconds = Double(arguments.count > index + 1 ? arguments[index + 1] : "") ?? 6
+    let names = values("--receiver")
+    let volume = Int(values("--volume").first ?? "") ?? 15
+    let browser = AirPlayBrowser()
+    browser.includesThisMac = arguments.contains("--include-self")
+    browser.start()
+    RunLoop.main.run(until: Date().addingTimeInterval(3))
+    for receiver in browser.receivers {
+        print("found: \(receiver.name) | \(receiver.address):\(receiver.port) | \(receiver.model) | id \(receiver.id)")
+    }
+    if arguments.contains("--list") { exit(0) }
+    let engine = AirPlayEngine()
+    engine.verbose = true
+    if let delay = Double(values("--delay").first ?? "") { engine.delayMs = delay }
+    if let file = values("--file").first {
+        guard let test = FileSource(path: file, gapSeconds: 1) else { print("cannot read", file); exit(1) }
+        engine.makeSource = { test }
+    }
+    engine.onChange = { states in
+        print("state:", states.map { "\($0.key)=\($0.value.phase) vol \($0.value.volume) \($0.value.message ?? "")" }.sorted().joined(separator: "; "))
+    }
+    guard engine.isAvailable else { print("cliairplay not found"); exit(1) }
+    let chosen = names.compactMap { name in browser.receivers.first { $0.name == name } }
+    guard chosen.count == names.count, !chosen.isEmpty else { print("receiver not found"); exit(1) }
+    // --stagger <seconds>: add the receivers one after the other.
+    let stagger = Double(values("--stagger").first ?? "") ?? 0
+    for (position, receiver) in chosen.enumerated() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + stagger * Double(position)) {
+            engine.activate(receiver, volume: volume)
+        }
+    }
+    // --volume-at <seconds>:<percent>: change the volume of the first receiver while playing.
+    for change in values("--volume-at") {
+        let parts = change.split(separator: ":")
+        guard parts.count == 2, let at = Double(parts[0]), let percent = Int(parts[1]) else { continue }
+        DispatchQueue.main.asyncAfter(deadline: .now() + at) { engine.setVolume(chosen[0].id, percent) }
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    engine.shutDown()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    exit(0)
+}
+
+// A sender process that has gone away must not take the app with it.
+signal(SIGPIPE, SIG_IGN)
 
 MainActor.assumeIsolated {
     let app = NSApplication.shared
