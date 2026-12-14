@@ -83,6 +83,13 @@ A binary started from `.build/` instead of the app bundle uses the domain `Pegel
   listeners are on their own queue (`AudioSystem.listen`), not on the main queue, for the same reason.
 - **The app icon must be a `.icon` package, not a hand-made `.icns`**: since macOS 26 the system puts an
   icon that brings its own plate onto a grey plate of its own. See `Pegel/design/logo/README.md`.
+- **A dark capsule over the menu bar mark is not Pegel's.** macOS draws its "Now Playing" capsule
+  (accessibility identifier `live-activity-pill-com.apple.MediaRemoteUIService`, about 60 pt wide, also
+  while a player is only paused) at the left end of the status items, and on macOS 27.2 it lies *over* the
+  leftmost items instead of beside them. A newly installed app is the leftmost, so it hit Pegel; three test
+  items put to its left were covered instead and Pegel's mark was white again. Find such an element by
+  walking the accessibility tree of `com.apple.MenuBarAgent` (its windows hold every status item with
+  position and size). Nothing in Pegel changes it.
 - **No `item.state = .on`.** `menu.showsStateColumn = false` removes the check mark column; setting a state
   on any item brings it back. The active device is shown by the filled green badge, and
   `setAccessibilityValue` carries the state for VoiceOver.
