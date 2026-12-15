@@ -20,6 +20,20 @@ if let index = CommandLine.arguments.firstIndex(of: "--menu-icon"), CommandLine.
     exit(0)
 }
 
+// The audio devices as the app sees them:
+//   Pegel --devices
+if CommandLine.arguments.contains("--devices") {
+    let output = AudioSystem.defaultDevice(input: false), input = AudioSystem.defaultDevice(input: true)
+    for device in AudioSystem.allDevices().compactMap(AudioSystem.info) {
+        let transport = withUnsafeBytes(of: device.transport.bigEndian) { String(bytes: $0, encoding: .ascii) ?? "?" }
+        let level = AudioSystem.hasVolume(device.id) ? "\(Int(((AudioSystem.volume(device.id) ?? 0) * 100).rounded())) %" : "no level"
+        print(device.id == output ? "out>" : "    ", device.id == input ? "in>" : "   ", device.name, "|", device.uid, "|", transport,
+              "|", device.hasOutput ? "output" : "", device.hasInput ? "input" : "", "|", level)
+    }
+    print("proxy target:", ProxyControl.targetUID() ?? "-")
+    exit(0)
+}
+
 // Start at login, from the command line (run the binary inside the installed bundle):
 //   Pegel --login-item on | off | status
 if let index = CommandLine.arguments.firstIndex(of: "--login-item") {

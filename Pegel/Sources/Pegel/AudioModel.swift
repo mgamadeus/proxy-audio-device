@@ -49,6 +49,13 @@ final class AudioModel: ObservableObject {
     /// Level used the first time a device without own volume is routed through the proxy.
     private let firstUseVolume: Float = 0.2
     private let airPlayNamesKey = "airPlayNames"
+    /// Set while the app itself has moved the output away from the proxy because its target was gone:
+    /// the target to go back to, and the device it moved to.
+    private let returnToKey = "outputToReturnTo"
+    private let fallbackKey = "fallbackOutputUID"
+    private var fallbackCheckPending = false
+    private var returnPending = false
+    private let isPreview = CommandLine.arguments.contains("--preview")
     private var localOutputNames: Set<String> = []
     private var defaultOutputIsAirPlay = false
     private var lastAirPlayChange = Date.distantPast
@@ -167,6 +174,69 @@ final class AudioModel: ObservableObject {
         }
         refreshLevel()
         launchAtLogin = SMAppService.mainApp.status == .enabled
+        if !isPreview { reconcileProxyTarget() }
+    }
+
+    // MARK: The proxy's target gone and back (undocking)
+
+    /// With the proxy as output and its target unplugged nothing is heard, and the system does not move
+    /// on by itself because the proxy is still there. So move to the built-in speakers, and back when the
+    /// target returns, unless the owner chose something else meanwhile.
+    private func reconcileProxyTarget() {
+        let present = Set(outputs.map(\.uid))
+        if viaProxy, let target = activeOutputUID, !present.contains(target) {
+            guard !fallbackCheckPending else { return }
+            fallbackCheckPending = true
+            // Not at once: after waking, a USB device can take a few seconds to appear.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                onMainRunLoop { self?.fallBackIfTargetStillMissing() }
+            }
+            return
+        }
+        guard let back = defaults.string(forKey: returnToKey) else { return }
+        let current = outputs.first { $0.id == AudioSystem.defaultDevice(input: false) }?.uid
+        if viaProxy || current != defaults.string(forKey: fallbackKey) {
+            clearReturn()
+        } else if present.contains(back), !returnPending, !sendingAirPlay {
+            returnPending = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                onMainRunLoop { self?.returnToTarget() }
+            }
+        }
+    }
+
+    private func fallBackIfTargetStillMissing() {
+        fallbackCheckPending = false
+        let all = AudioSystem.allDevices().compactMap(AudioSystem.info)
+            .filter { !$0.uid.hasPrefix(SystemAudioTap.deviceUIDPrefix) }
+        let proxy = ProxyControl.device
+        guard proxy != AudioSystem.unknown, AudioSystem.defaultDevice(input: false) == proxy,
+              let target = ProxyControl.targetUID(), !all.contains(where: { $0.uid == target && $0.hasOutput }) else { return }
+        let candidates = all.filter { $0.hasOutput && !$0.isProxy && $0.transport != kAudioDeviceTransportTypeAirPlay }
+        guard let fallback = candidates.first(where: { $0.transport == kAudioDeviceTransportTypeBuiltIn })
+                ?? candidates.first(where: \.hasOwnVolume) ?? candidates.first else { return }
+        // Leave the proxy at the level its target last played at: whatever the volume keys did while
+        // nothing was heard must not be there when the target comes back.
+        AudioSystem.setVolume(proxy, savedVolumes[target] ?? firstUseVolume)
+        defaults.set(target, forKey: returnToKey)
+        defaults.set(fallback.uid, forKey: fallbackKey)
+        AudioSystem.setDefaultOutput(fallback.id)
+        refreshSoon()
+    }
+
+    private func returnToTarget() {
+        returnPending = false
+        refresh()
+        guard let back = defaults.string(forKey: returnToKey), let device = outputs.first(where: { $0.uid == back }),
+              !viaProxy, !sendingAirPlay,
+              outputs.first(where: { $0.id == AudioSystem.defaultDevice(input: false) })?.uid == defaults.string(forKey: fallbackKey)
+        else { return }
+        selectOutput(device)
+    }
+
+    private func clearReturn() {
+        defaults.removeObject(forKey: returnToKey)
+        defaults.removeObject(forKey: fallbackKey)
     }
 
     private func refreshLevel() {
@@ -190,6 +260,7 @@ final class AudioModel: ObservableObject {
         }
         guard device.uid != activeOutputUID || !airPlayActive.isEmpty else { return }
         airPlayActive = []
+        clearReturn()
         if device.hasOwnVolume {
             AudioSystem.setDefaultOutput(device.id)
         } else if proxyInstalled {
@@ -485,7 +556,10 @@ final class AudioModel: ObservableObject {
     }
 
     private func rememberProxyVolume() {
-        guard !holdRemembering, viaProxy, volumeAvailable, let uid = activeOutputUID else { return }
+        // Only while the target is there: with the target unplugged nothing is heard, and what the volume
+        // keys do then is not the level the target should come back with.
+        guard !holdRemembering, viaProxy, volumeAvailable, let uid = activeOutputUID,
+              outputs.contains(where: { $0.uid == uid }) else { return }
         var saved = savedVolumes
         guard saved[uid] != volume else { return }
         saved[uid] = volume
