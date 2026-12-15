@@ -18,6 +18,7 @@ State of 2026-12-13. Finished items are removed from the open lists; what they s
 | Upstream PR #80 | not merged as a whole | from the analysis |
 | App icon | a volume knob with a green arc on dark glass, chosen from three drafts (`Pegel/design/logo/`) | owner, 2026-12-13 |
 | Menu bar | the same knob instead of the system's speaker symbol; drawn in code, the arc follows the level, struck through when muted; the AirPlay symbol while sending | owner asked for the knob, 2026-12-13; the rest built that way |
+| Undocking | when the proxy's target is gone the app moves to the Mac's speakers by itself and returns when it is back | owner asked for it, 2026-12-15 |
 | A fork on GitHub | yes: created and `mg/fixes` pushed (public) | owner, 2026-12-13 |
 | Where the app runs from | `/Applications/Pegel.app`, installed by `Pegel/install-app.sh`, starting at login | owner, 2026-12-13 |
 

@@ -56,6 +56,16 @@ that part is in [airplay.md](airplay.md).
   the default output and system output. Otherwise it makes the device the default directly.
 - The level shown and set is that of the *control device*: the proxy when routing through it, else the
   default output. Mute likewise.
+- **The proxy's target gone (undocking).** The proxy stays the default output when its target is
+  unplugged, so the system does not move on and nothing is heard. `reconcileProxyTarget` (called from every
+  `refresh`): with the proxy as output and its target missing for four seconds (a USB device can be late
+  after waking), the app puts the proxy back to the level its target last played at, makes the built-in
+  speakers the output (else a device with its own level, else any) and notes target and fallback
+  (`outputToReturnTo`, `fallbackOutputUID`). When the target is back and the output is still that fallback,
+  it selects the target again two seconds later, the usual way (level first). Choosing another output by
+  hand ends the arrangement. A `--preview` instance does none of this.
+- **The level of a target is only remembered while the target is there.** Otherwise the volume keys,
+  pressed because nothing was heard, became the level the interface came back with (seen: 100 %).
 - **After a restart of the audio service** (`kAudioHardwarePropertyServiceRestarted`) the model holds back
   remembering for a moment and puts the proxy's level back if it came up at 0 or 100 %. The driver stores
   its level itself since `4b0fc22`; this stays as a second line.
@@ -71,6 +81,7 @@ that part is in [airplay.md](airplay.md).
 | `airPlayVolumes` | level per AirPlay receiver (percent), by receiver ID |
 | `localVolumeBeforeAirPlay` | the Mac's level while sending, to put back if the app ended without doing so |
 | `airPlayClientID` | the identity used for pairing |
+| `outputToReturnTo`, `fallbackOutputUID` | set while the app has moved the output to a fallback because the proxy's target was gone |
 | `airPlayNames` | names last read from the system's Sound menu (only the old way) |
 
 A binary started from `.build/` instead of the app bundle uses the domain `Pegel` instead.
@@ -147,7 +158,8 @@ The bare binary finds the sender as `vendor/cliairplay` in the current directory
 `PEGEL_CLIAIRPLAY`); started from elsewhere the menu says the sender program is missing. Keep logs and
 pictures out of the repository: a picture of the menu shows the names of the devices at home.
 
-**Command line modes:** `--login-item on | off | status`, `--menu-icon <level 0-100 | none> <muted 0|1>
+**Command line modes:** `--devices` (the audio devices as the app sees them: default output and input, UID,
+transport, level, the proxy's target), `--login-item on | off | status`, `--menu-icon <level 0-100 | none> <muted 0|1>
 <file.png>` (the menu bar mark as a picture, enlarged), `--system-sound list | press "<entry>"`,
 `--tap-capture <s> <file> [--mute]`,
 `--airplay-test …` (all in `main.swift`, see [testing.md](testing.md)); `--preview …` (the app itself, in
