@@ -17,9 +17,20 @@ python3 tests/make_test_audio.py "$work"
 # The made-up receivers need addresses on a network this Mac is in: Pegel binds the sender to the
 # interface on the receiver's subnet.
 # (not a point-to-point one such as a VPN: those have no subnet to be in)
-prefix="$(ifconfig | awk '/inet / && !/-->/ && $2 !~ /^127\./ { for (i = 3; i < NF; i++) if ($i == "netmask" && $(i + 1) != "0xffffffff") { split($2, p, "."); print p[1] "." p[2] "." p[3]; exit } }')"
-[ -n "$prefix" ] || { echo "No network interface with an IPv4 subnet found"; exit 1; }
-a="$prefix.241"; b="$prefix.242"; tv="$prefix.243"
+# Three free-looking addresses inside that subnet, whatever its size (a phone's hotspot is a /28).
+addresses="$(ifconfig | python3 -c '
+import re, sys, ipaddress
+for m in re.finditer(r"inet (\S+) (--> \S+ )?netmask (0x[0-9a-f]+)", sys.stdin.read()):
+    ip, p2p, mask = m.group(1), m.group(2), int(m.group(3), 16)
+    if p2p or ip.startswith("127.") or mask in (0xffffffff, 0):
+        continue
+    net = ipaddress.ip_network((int(ipaddress.ip_address(ip)) & mask, bin(mask).count("1")))
+    hosts = [h for h in list(net.hosts())[::-1] if str(h) != ip][:3]
+    if len(hosts) == 3:
+        print(" ".join(str(h) for h in hosts[::-1])); break
+')"
+[ -n "$addresses" ] || { echo "No network interface with an IPv4 subnet found"; exit 1; }
+read -r a b tv <<< "$addresses"
 
 export PEGEL_CLIAIRPLAY="$PWD/tests/standin_sender.py"
 failed=0

@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import Network
 
 /// An AirPlay receiver found on the local network.
 struct AirPlayReceiver: Equatable {
@@ -85,6 +87,11 @@ enum LocalNetwork {
     static func isOwnAddress(_ ip: String) -> Bool {
         ipv4Interfaces().contains { $0.text == ip }
     }
+
+    /// The Mac's own name as its AirPlay receiver announces it.
+    static var ownName: String {
+        (Host.current().localizedName ?? "").replacingOccurrences(of: "\u{00A0}", with: " ")
+    }
 }
 
 /// Browses Bonjour for AirPlay receivers. Use from the main thread.
@@ -97,10 +104,47 @@ final class AirPlayBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDeleg
     private var browser = NetServiceBrowser()
     private var lastStart = Date.distantPast
     private var services: [NetService] = []
-    private var resolved: [ObjectIdentifier: AirPlayReceiver] = [:]
+    /// By service name: Bonjour reports a service anew after sleep or a change of network, as another
+    /// object and often without taking back the old one.
+    private var resolved: [String: AirPlayReceiver] = [:]
     private var running = false
+    /// The owner of the browser wants it to search (start was called, stop was not).
+    private var wanted = false
+    /// After a restart the old list stays until the new search had time to answer.
+    private var holdUntil = Date.distantPast
+    private var restartPending = false
+    private var localAddresses: [String] = []
+    private let pathMonitor = NWPathMonitor()
+    private var wakeObserver: NSObjectProtocol?
+
+    override init() {
+        super.init()
+        // What was found before sleep or in another network is not there any more, and the system does not
+        // reliably take it back: search afresh after waking and whenever the Mac's addresses change.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.scheduleRestart(after: 3)
+        }
+        localAddresses = LocalNetwork.ipv4Interfaces().map(\.text).sorted()
+        pathMonitor.pathUpdateHandler = { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let now = LocalNetwork.ipv4Interfaces().map(\.text).sorted()
+                guard now != self.localAddresses else { return }
+                self.localAddresses = now
+                self.scheduleRestart(after: 2)
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "net.gerdan.Pegel.path"))
+    }
+
+    deinit {
+        pathMonitor.cancel()
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+    }
 
     func start() {
+        wanted = true
         guard !running else { return }
         running = true
         lastStart = Date()
@@ -113,11 +157,34 @@ final class AirPlayBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDeleg
     /// empty, also after the permission has been given.
     func restartIfEmpty() {
         guard receivers.isEmpty, Date().timeIntervalSince(lastStart) > 5 else { return }
-        stop()
-        start()
+        restart()
     }
 
     func stop() {
+        wanted = false
+        halt()
+    }
+
+    /// Forgets everything found and searches anew. The list shown changes once, a few seconds later,
+    /// from the old one to what the new search found.
+    func restart() {
+        guard wanted else { return }
+        halt()
+        holdUntil = Date().addingTimeInterval(4)
+        start()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.1) { [weak self] in self?.publish() }
+    }
+
+    private func scheduleRestart(after seconds: Double) {
+        guard wanted, !restartPending else { return }
+        restartPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            self?.restartPending = false
+            self?.restart()
+        }
+    }
+
+    private func halt() {
         guard running else { return }
         running = false
         browser.stop()
@@ -126,15 +193,23 @@ final class AirPlayBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDeleg
         resolved = [:]
     }
 
+    private func key(_ service: NetService) -> String { service.name + "|" + service.domain }
+
     func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
+        guard browser === self.browser else { return }
+        // The same service reported again replaces the earlier report.
+        for old in services where key(old) == key(service) { old.stop() }
+        services.removeAll { key($0) == key(service) }
         services.append(service)
         service.delegate = self
         service.resolve(withTimeout: 8)
     }
 
     func netServiceBrowser(_ browser: NetServiceBrowser, didRemove service: NetService, moreComing: Bool) {
-        services.removeAll { $0 === service }
-        resolved[ObjectIdentifier(service)] = nil
+        guard browser === self.browser else { return }
+        services.filter { key($0) == key(service) }.forEach { $0.stop() }
+        services.removeAll { key($0) == key(service) }
+        resolved[key(service)] = nil
         publish()
     }
 
@@ -144,11 +219,13 @@ final class AirPlayBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDeleg
     }
 
     func netServiceDidResolveAddress(_ sender: NetService) {
+        guard services.contains(where: { $0 === sender }) else { return }
         update(sender)
         sender.startMonitoring()
     }
 
     func netService(_ sender: NetService, didUpdateTXTRecord data: Data) {
+        guard services.contains(where: { $0 === sender }) else { return }
         update(sender)
     }
 
@@ -168,15 +245,16 @@ final class AirPlayBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDeleg
                 txt[key] = String(data: value, encoding: .utf8) ?? ""
             }
         }
-        // This Mac is an AirPlay receiver too; sending its own sound to itself would loop.
-        guard includesThisMac || !LocalNetwork.isOwnAddress(address) else {
-            resolved[ObjectIdentifier(service)] = nil
+        // Names from Bonjour can contain no-break spaces.
+        let name = service.name.replacingOccurrences(of: "\u{00A0}", with: " ")
+        // This Mac is an AirPlay receiver too; sending its own sound to itself would loop. By address, and
+        // by name as well: an address resolved in the network before is not the Mac's own any more.
+        guard includesThisMac || !(LocalNetwork.isOwnAddress(address) || name == LocalNetwork.ownName) else {
+            resolved[key(service)] = nil
             publish()
             return
         }
-        // Names from Bonjour can contain no-break spaces.
-        let name = service.name.replacingOccurrences(of: "\u{00A0}", with: " ")
-        resolved[ObjectIdentifier(service)] = AirPlayReceiver(id: txt["deviceid"] ?? name, name: name,
+        resolved[key(service)] = AirPlayReceiver(id: txt["deviceid"] ?? name, name: name,
                                                               address: address, port: service.port, txt: txt)
         publish()
     }
@@ -194,7 +272,10 @@ final class AirPlayBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDeleg
     }
 
     private func publish() {
-        let list = resolved.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        guard Date() >= holdUntil else { return }
+        // One entry per receiver, also if it is announced under two service names.
+        let unique = Dictionary(resolved.values.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let list = unique.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         guard list != receivers else { return }
         receivers = list
         onChange?(list)

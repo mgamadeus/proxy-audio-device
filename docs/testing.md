@@ -33,7 +33,8 @@ at −30 dBFS.
 `run-standin-tests.sh` runs five scenarios (two speakers joining apart; a late start; Pegel halted for
 0.3 s; a level change while playing; pairing with a wrong and a right code, sending with the keys, keys
 turned down) and prints `PASS`/`FAIL` per check. The made-up receivers get addresses in the Mac's own
-subnet, because Pegel binds each sender to the interface on the receiver's subnet; nothing is sent to them.
+subnet, because Pegel binds each sender to the interface on the receiver's subnet; nothing is sent to them. The
+script takes the last free addresses of whatever subnet the Mac is in, also a small one (a phone's hotspot).
 
 ## The test mode of the binary
 
@@ -51,6 +52,7 @@ subnet, because Pegel binds each sender to the interface on the receiver's subne
 | `--delay <ms>` | the delay between Mac and speakers (default 500) |
 | `--pair <name>`, `--unpair <name>` | pair (the code is asked for on the terminal), forget the keys. For stand-ins: a real receiver is paired through the app's menu, see airplay.md |
 | `--include-self` | do not leave out this Mac's own receiver |
+| `--search-again <n>` | after the first listing, search anew n times (as after waking or a change of network) and list again with the count of receivers and of different IDs |
 
 It prints every status line and the engine's own lines, and follows a change of the default output device
 like the app does. Environment: `PEGEL_CLIAIRPLAY` (the sender to start), `PEGEL_CLIAIRPLAY_ARGS` (extra
@@ -141,6 +143,7 @@ By what protocol and files show, not by ear, unless it says so.
 | Volume keys (stand-in, menu open) | Mac 25 → 38 % moves a speaker from 20 to 30 %, mute sets 0, the Mac is back at 25 % afterwards |
 | Pairing against the stand-in | wrong code, giving up, right code, sending with the stored keys, keys turned down, forgetting them |
 | A Mac as receiver | refuses: 403 on transient pairing and on pairing with a code |
+| **Reported by the owner, 2026-12-15:** after closing the lid, away from home, the menu listed each receiver 6 to 11 times, the Mac's own included | fixed (search afresh after waking and on a change of addresses, one entry per receiver). Checked with `--list --include-self --search-again 2` on a phone's hotspot: one receiver after each search, none without `--include-self`. **Not checked:** a real sleep and wake, and the return to the home network |
 | **By the owner, by ear:** the app, system sound to the HomePod | "works". The log of that run: first connection refused right after the network permission was given, retry connected, start on time, no shift |
 
 ## Only a person can tell

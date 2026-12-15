@@ -112,6 +112,14 @@ if let index = CommandLine.arguments.firstIndex(of: "--airplay-test") {
     for receiver in browser.receivers {
         print("found: \(receiver.name) | \(receiver.address):\(receiver.port) | \(receiver.model) | id \(receiver.id)")
     }
+    // --search-again <n>: search anew n times, as after waking or a change of network, and list again
+    // (no receiver may appear twice, none may stay that is gone).
+    for round in 0..<(Int(values("--search-again").first ?? "") ?? 0) {
+        browser.restart()
+        RunLoop.main.run(until: Date().addingTimeInterval(6))
+        print("after search \(round + 2): \(browser.receivers.count) receivers, \(Set(browser.receivers.map(\.id)).count) different")
+        for receiver in browser.receivers { print("found: \(receiver.name) | \(receiver.address):\(receiver.port) | id \(receiver.id)") }
+    }
     if arguments.contains("--list") { exit(0) }
     let engine = AirPlayEngine()
     engine.verbose = true

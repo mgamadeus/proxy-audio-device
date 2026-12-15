@@ -118,6 +118,13 @@ This Mac's own receiver is left out. The receiver's ID is the TXT `deviceid`.
 - The helper process counts as part of the app for this permission. The very first connection right after
   the permission was given was still refused (`connect_failed`, "No route to the device"); the retry two
   seconds later went through.
+- **After sleep or a change of network the search starts afresh** (`AirPlayBrowser.restart`, triggered by
+  `NSWorkspace.didWakeNotification` and by a change of the Mac's IPv4 addresses seen through `NWPathMonitor`).
+  Bonjour reports the services again as new objects then, often without taking back the old ones, and does
+  not reliably take back what belonged to a network the Mac has left. Before this, the menu after a closed lid
+  showed every receiver many times, the Mac's own among them, also away from home. Entries are now kept per
+  service name and shown once per receiver ID; the old list stays for four seconds until the new search has
+  answered. This Mac's own receiver is left out by address and by name (`Host.current().localizedName`).
 - Which receivers want pairing is read from the TXT `flags`: bit `0x200` or `0x8`, or `pw=true`.
 
 ### Pairing (`AirPlayPairing.swift`)
