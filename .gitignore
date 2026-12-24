@@ -73,9 +73,6 @@ build-debug/
 # SwiftPM
 .build/
 
-# downloaded AirPlay sender (Pegel/fetch-cliairplay.sh)
-Pegel/vendor/
-
 # the owner's and this Mac's particulars, and per-user agent settings
 CLAUDE.local.md
 .claude/settings.local.json

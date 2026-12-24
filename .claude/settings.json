@@ -1,21 +1,14 @@
 {
   "permissions": {
     "allow": [
-      "Bash(swift build:*)",
-      "Bash(./make-app.sh)",
-      "Bash(./fetch-cliairplay.sh)",
       "Bash(./build-local.sh)",
       "Bash(bash tests/run-audio-wake-tests.sh)",
       "Bash(bash tests/run-audio-latency-tests.sh)",
-      "Bash(Pegel/tests/run-standin-tests.sh)",
-      "Bash(tests/run-standin-tests.sh)",
       "Bash(build/padctl status)",
       "Bash(codesign --verify:*)",
       "Bash(git status:*)",
       "Bash(git log:*)",
       "Bash(git diff:*)",
-      "Bash(python3 Pegel/tests/make_test_audio.py:*)",
-      "Bash(python3 Pegel/tests/check_sync.py:*)",
       "Bash(osascript -e 'output volume of (get volume settings)')",
       "Bash(cmp build/Build/Products/Release/ProxyAudioDevice.driver/Contents/MacOS/ProxyAudioDevice /Library/Audio/Plug-Ins/HAL/ProxyAudioDevice.driver/Contents/MacOS/ProxyAudioDevice)",
       "Bash(pgrep:*)",

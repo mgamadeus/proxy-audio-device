@@ -50,7 +50,7 @@ if [ "${1:-}" = "--verify" ] && [ -n "$user" ]; then
         ''|*[!0-9]*) ;;
         *) as_user osascript -e "set volume output volume $before"; echo "Volume set back to $before" ;;
     esac
-    if [ "$pegel_was_running" = 1 ] && [ -d "$root/Pegel/build/Pegel.app" ]; then
-        as_user open "$root/Pegel/build/Pegel.app" || echo "Start Pegel again by hand."
+    if [ "$pegel_was_running" = 1 ] && [ -d /Applications/Pegel.app ]; then
+        as_user open /Applications/Pegel.app || echo "Start Pegel again by hand."
     fi
 fi

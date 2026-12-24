@@ -66,4 +66,4 @@ upstream and do not push without the owner asking (`origin` is the owner's fork,
 ## Afterwards
 
 Move the correction from "still open" to "what was done" in `docs/driver.md` with its result, note the
-install in the history of `CLAUDE.local.md`, commit (skill `handover`).
+install in the history of `CLAUDE.local.md`, commit.

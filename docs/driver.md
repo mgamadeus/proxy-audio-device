@@ -47,7 +47,7 @@ configurator at a time, no errors, no notification (`padctl` sleeps 300 ms inste
 `copyConfigurationValue` crashes when the UID is missing. Replacing it with custom properties is the
 largest open item, see below.
 
-Implementations: `tools/padctl.cpp` (C++), `Pegel/Sources/Pegel/ProxyControl.swift` (Swift),
+Implementations: `tools/padctl.cpp` (C++), `Sources/Pegel/ProxyControl.swift` in `mgamadeus/pegel` (Swift),
 `ProxyAudioDeviceSettings/WindowDelegate.mm` (the original settings app).
 
 ## What this fork carries on top of upstream
@@ -232,3 +232,28 @@ Load before/after: no measurable difference (`coreaudiod` 1.5 → 1.1 %, `usbaud
 The remote `upstream` is the original. `git fetch upstream`, then merge `upstream/master` into `mg/fixes` or
 fetch a pull request with `git fetch upstream pull/<n>/head:pr-<n>` and merge that. Run both test scripts and `./build-local.sh`
 afterwards, and install only with the owner. Nothing of this fork has been offered upstream.
+
+## Open work, in order
+
+Tables with place, expected gain, risk and effort are above. Small and safe first, each
+with a measurement before and after:
+
+1. Atomics for level, mute, rate; host calls outside `stateMutex`; `syslog` out of the IO path.
+2. Ramp the level, fetch by the real frame count (no click on the volume keys).
+3. Report the real latency.
+4. Store the sample rate, offer only the target's rate.
+5. Try a target buffer of 1024.
+6. Tidy (deployment target, warnings, AppKit/Carbon, `os_log`).
+
+Larger, in this order if at all: the property interface between app and driver (then `ProxyControl.swift`
+and `padctl` follow); change of target with fade and a fallback list; keep the target running only while
+sound comes; an IO path without mutexes.
+
+Not worth doing: merging upstream PR #80 whole (seven conflicts, a default buffer of 64 frames, more locks in the IO path);
+expecting the corrections to lower the load (it is in the design: a second IO engine, a driver process that is itself a client;
+about 3–5 points of one core, no difference before and after). The race fixes show only when the USB hub drops out.
+
+## Rules for the owner's Mac
+
+Read level and mute before any tone and after every restart of the audio service; test tones at −30 dBFS; a muted output stays
+muted. Put the default output, the target (`build/padctl status`) and the level back as they were. Installing is the owner's step.
